@@ -1,0 +1,275 @@
+const storageKey = 'me-first-v1';
+const app = document.querySelector('#app');
+const status = document.querySelector('#status');
+const installButton = document.querySelector('#install');
+const weekdays = Array.from({length: 7}, (_, index) => index);
+const emptyWeek = () => weekdays.map(() => []);
+const emptyPlan = () => ({training: emptyWeek(), meals: emptyWeek(), groceries: [], programs: weekdays.map(() => null)});
+const dateFormat = new Intl.DateTimeFormat('de-DE', {weekday: 'short', day: '2-digit', month: '2-digit'});
+const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[char]);
+
+function emptyState() {
+  const now = new Date();
+  const start = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map(part => String(part).padStart(2, '0')).join('-');
+  return {projects: Object.create(null), checks: {}, start, plan: emptyPlan()};
+}
+
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isTextList = value => Array.isArray(value) && value.every(text => typeof text === 'string');
+const isWeek = value => Array.isArray(value) && value.length === 7 && value.every(isTextList);
+function validate(data, fallbackPlan = emptyPlan()) {
+  if (!isObject(data) || !isObject(data.projects) || !isObject(data.checks)
+    || typeof data.start !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(data.start)
+    || !Number.isFinite(Date.parse(data.start))
+    || new Date(data.start).toISOString().slice(0, 10) !== data.start
+    || !Object.values(data.checks).every(value => typeof value === 'boolean')) {
+    throw new Error('Ungültiger Wochenstand');
+  }
+
+  const projects = Object.create(null);
+  for (const [name, tasks] of Object.entries(data.projects)) {
+    if (!name.trim() || !Array.isArray(tasks)
+      || !tasks.every(task => isObject(task) && typeof task.id === 'string' && typeof task.t === 'string'
+        && (task.done === undefined || typeof task.done === 'boolean'))
+      || new Set(tasks.map(task => task.id)).size !== tasks.length) {
+      throw new Error('Ungültige Projektaufgaben');
+    }
+    projects[name] = tasks.map(({id, t, done}) => ({id, t, done: Boolean(done)}));
+  }
+
+  const plan = data.plan === undefined ? fallbackPlan : data.plan;
+  if (!isObject(plan) || !isWeek(plan.training) || !isWeek(plan.meals) || !isTextList(plan.groceries)
+    || !Array.isArray(plan.programs) || plan.programs.length !== 7
+    || !plan.programs.every(program => program === null || (isObject(program)
+      && typeof program.title === 'string' && typeof program.text === 'string'))) {
+    throw new Error('Ungültiger Wochenplan');
+  }
+  return {projects, checks: data.checks, start: data.start, plan};
+}
+
+let state = emptyState();
+let page = 'home';
+let day = 0;
+try {
+  const saved = localStorage.getItem(storageKey);
+  if (saved !== null) state = validate(JSON.parse(saved));
+} catch {
+  status.textContent = 'Der gespeicherte Stand konnte nicht geladen werden.';
+}
+
+function save(nextState) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(nextState));
+    state = nextState;
+    return true;
+  } catch {
+    alert('Die Änderung konnte nicht gespeichert werden. Prüfe den Browserspeicher.');
+    return false;
+  }
+}
+
+function go(destination) {
+  page = destination;
+  render();
+  window.scrollTo(0, 0);
+}
+
+function date(index) {
+  const value = new Date(state.start + 'T12:00:00');
+  value.setDate(value.getDate() + index);
+  return dateFormat.format(value);
+}
+
+const checkKey = id => state.start + ':' + id;
+function checklistItem(id, title) {
+  return `<label><input type="checkbox" data-check="${escapeHtml(id)}" ${state.checks[checkKey(id)] ? 'checked' : ''}><span>${escapeHtml(title)}</span></label>`;
+}
+
+function tile(destination, title, done, total, primary = false) {
+  return `<button class="tile ${primary ? 'primary' : ''}" data-go="${escapeHtml(destination)}">
+    <strong>${escapeHtml(title)}</strong><small>${done}/${total} erledigt</small>
+    <progress value="${done}" max="${total || 1}"></progress></button>`;
+}
+
+const header = title => `<div class="row"><h1>${escapeHtml(title)}</h1><button data-go="home">← Start</button></div>`;
+const trainingId = (dayIndex, entry) => entry < 2 ? 't' + (dayIndex * 2 + entry) : `t${dayIndex}-${entry}`;
+
+function home() {
+  const training = state.plan.training.flatMap((entries, index) => entries.map((_, entry) => trainingId(index, entry)));
+  const nutrition = weekdays.map(index => 's' + index);
+  const completed = ids => ids.filter(id => state.checks[checkKey(id)]).length;
+  const trainingDone = completed(training);
+  const foodDone = completed(nutrition);
+  const total = training.length + nutrition.length;
+  return `<h1>ME FIRST</h1>
+    <div class="panel"><small>${date(0)} – ${date(6)}</small>
+      <h2>${Math.round((trainingDone + foodDone) / total * 100)} %</h2>
+      <progress value="${trainingDone + foodDone}" max="${total}"></progress>
+      <p>${trainingDone}/${training.length} Trainingseinheiten · ${foodDone}/7 Tage ohne zugesetzten Zucker</p>
+      <button data-go="today">Tagesplan öffnen →</button></div>
+    <h2>Persönliche Prioritäten</h2>
+    <div class="grid">${tile('training', 'Training', trainingDone, training.length, true)}
+    ${tile('food', 'Ernährung', foodDone, nutrition.length, true)}</div>
+    <h2>Projektarbeit</h2>
+    <div class="grid">${Object.entries(state.projects).map(([name, tasks]) =>
+      tile('project:' + name, name, tasks.filter(task => task.done).length, tasks.length)).join('')}</div>
+    <form class="add" data-form="project"><input name="name" type="text" aria-label="Neues Projekt" placeholder="Neues Projekt" required><button>Hinzufügen</button></form>
+    ${Object.keys(state.projects).length ? '' : '<p><button data-go="settings">Vorhandenes Backup importieren</button></p>'}`;
+}
+
+function week() {
+  const selection = weekdays.map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${date(index)}</button>`).join('');
+  const program = state.plan.programs[day];
+  const training = state.plan.training[day].map((title, entry) => checklistItem(trainingId(day, entry), title)).join('');
+  const meals = state.plan.meals[day].map((meal, index) =>
+    `<p><small>${['Frühstück', 'Mittagessen', 'Abendessen'][index] ?? 'Weitere Mahlzeit'}</small><br>${escapeHtml(meal)}</p>`).join('');
+  return header({today: 'Tagesplan', training: 'Training', food: 'Ernährung'}[page]) + `<div class="week">${selection}</div>`
+    + (page === 'food' ? '' : `<div class="panel"><h2>Training</h2>${training || '<p>Für diesen Tag ist kein Training hinterlegt.</p>'}
+      ${program ? `<details><summary>${escapeHtml(program.title)}</summary><p class="program">${escapeHtml(program.text)}</p></details>` : ''}</div>`)
+    + (page === 'training' ? '' : `<div class="panel"><h2>Ernährung</h2>${meals || '<p>Für diesen Tag sind keine Mahlzeiten hinterlegt.</p>'}
+      ${checklistItem('s' + day, 'Kein zugesetzter Zucker')}<p><button data-go="shop">Einkaufsliste →</button></p></div>`);
+}
+
+function project(name) {
+  const tasks = state.projects[name];
+  if (!tasks) return home();
+  const done = tasks.filter(task => task.done).length;
+  return header(name) + `<div class="panel">${done}/${tasks.length} erledigt
+    <progress value="${done}" max="${tasks.length || 1}"></progress></div>`
+    + tasks.map(task => `<div class="task"><label>
+      <input type="checkbox" data-task="${escapeHtml(task.id)}" ${task.done ? 'checked' : ''}><span>${escapeHtml(task.t)}</span></label>
+      <button class="del" data-delete="${escapeHtml(task.id)}" aria-label="Aufgabe löschen">×</button></div>`).join('')
+    + '<form class="add" data-form="task"><input name="name" type="text" aria-label="Neue Aufgabe" placeholder="Neue Aufgabe" required><button>Hinzufügen</button></form>';
+}
+
+function settings() {
+  return header('Daten & Woche') + `<div class="panel">
+    <p>Aufgaben und Fortschritte bleiben im Speicher dieses Browserprofils. Sichere deinen Stand als Backup.</p>
+    <button id="export">Backup exportieren</button>
+    <p><label>Backup importieren <input type="file" id="import" accept=".json,application/json"></label></p>
+    <button id="persist">Dauerhaften Browserspeicher anfragen</button><p id="storage-result" role="status"></p></div>
+    <div class="panel"><label>Wochenstart <input type="date" id="start" value="${escapeHtml(state.start)}"></label>
+    <p class="muted">Die Wochen-Checklisten richten sich nach dem Startdatum. Projektaufgaben bleiben erhalten.</p></div>`;
+}
+
+function render() {
+  if (page === 'home') app.innerHTML = home();
+  else if (['today', 'training', 'food'].includes(page)) app.innerHTML = week();
+  else if (page === 'shop') app.innerHTML = header('Einkaufsliste')
+    + (state.plan.groceries.map((title, index) => checklistItem('g' + index, title)).join('') || '<p>Keine Einträge hinterlegt.</p>');
+  else if (page.startsWith('project:')) app.innerHTML = project(page.slice(8));
+  else app.innerHTML = settings();
+}
+
+function exportBackup() {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], {type: 'application/json'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'me-first-backup.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function requestPersistence() {
+  let granted = false;
+  try {
+    granted = await navigator.storage.persisted() || await navigator.storage.persist();
+  } catch {
+    // The browser may not support persistent storage.
+  }
+  const message = document.querySelector('#storage-result');
+  if (message) message.textContent = granted
+    ? 'Dauerhafter Browserspeicher ist aktiv. Ein Backup schützt auch beim Löschen der Browserdaten.'
+    : 'Der Browser hat dauerhaften Speicher nicht freigegeben. Du kannst deinen Stand als Backup sichern.';
+}
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.dataset.go) go(button.dataset.go);
+  else if (button.dataset.day !== undefined) {
+    day = Number(button.dataset.day);
+    render();
+  } else if (button.dataset.delete !== undefined && confirm('Aufgabe löschen?')) {
+    const name = page.slice(8);
+    const projects = {...state.projects, [name]: state.projects[name].filter(task => task.id !== button.dataset.delete)};
+    if (save({...state, projects})) render();
+  } else if (button.id === 'export') exportBackup();
+  else if (button.id === 'persist') void requestPersistence();
+});
+
+app.addEventListener('change', async event => {
+  const field = event.target;
+  let next = state;
+  if (field.dataset.check !== undefined) {
+    next = {...state, checks: {...state.checks, [checkKey(field.dataset.check)]: field.checked}};
+  } else if (field.dataset.task !== undefined) {
+    const name = page.slice(8);
+    const tasks = state.projects[name].map(task => task.id === field.dataset.task ? {...task, done: field.checked} : task);
+    next = {...state, projects: {...state.projects, [name]: tasks}};
+  } else if (field.id === 'start' && field.value && field.validity.valid) {
+    next = {...state, start: field.value};
+    day = 0;
+  } else if (field.id === 'import' && field.files[0]) {
+    const file = field.files[0];
+    field.value = '';
+    try {
+      next = validate(JSON.parse(await file.text()), state.plan);
+    } catch {
+      alert('Ungültiges Backup. Der bisherige Stand bleibt erhalten.');
+      return;
+    }
+    const hasData = Object.keys(state.projects).length || Object.keys(state.checks).length
+      || state.plan.groceries.length || state.plan.training.some(entries => entries.length)
+      || state.plan.meals.some(entries => entries.length) || state.plan.programs.some(Boolean);
+    if (hasData && !confirm('Der Import ersetzt den aktuellen Stand. Backup jetzt importieren?')) return;
+    if (save(next)) go('home');
+    return;
+  } else return;
+  save(next);
+  render();
+});
+
+app.addEventListener('submit', event => {
+  event.preventDefault();
+  const form = event.target;
+  const title = new FormData(form).get('name').trim();
+  if (!title) return;
+  if (form.dataset.form === 'project') {
+    if (Object.hasOwn(state.projects, title)) {
+      alert('Dieses Projekt gibt es bereits.');
+      return;
+    }
+    if (save({...state, projects: {...state.projects, [title]: []}})) go('project:' + title);
+  } else {
+    const name = page.slice(8);
+    const tasks = [...state.projects[name], {id: crypto.randomUUID(), t: title, done: false}];
+    if (save({...state, projects: {...state.projects, [name]: tasks}})) render();
+  }
+});
+
+let installPrompt;
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  installPrompt = event;
+  installButton.hidden = false;
+});
+installButton.addEventListener('click', async () => {
+  if (!installPrompt) return;
+  const prompt = installPrompt;
+  installPrompt = null;
+  installButton.hidden = true;
+  await prompt.prompt();
+});
+window.addEventListener('appinstalled', () => { installButton.hidden = true; });
+
+render();
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => { status.textContent = 'Offline verfügbar'; })
+    .catch(() => { status.textContent = 'Offline-Funktion konnte nicht eingerichtet werden.'; });
+}
