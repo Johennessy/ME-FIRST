@@ -17,9 +17,17 @@ function monday(value = new Date()) {
 }
 const level = v => [1,2,3].includes(v) ? v : 2;
 const todayIndex = () => (new Date().getDay()+6)%7;
+const sports = [{"id":"swim","name":"Schwimmen","plans":[["Technik · 1.600 m","400 m locker, 8 × 50 m Technik, 6 × 100 m locker bis mittel, 200 m ausschwimmen."],["Ausdauer · 2.500 m","400 m einschwimmen, 10 × 100 m in kontrolliertem Tempo, 4 × 200 m locker, 300 m ausschwimmen."],["Intervalle · 2.000 m","400 m locker, 12 × 100 m zügig mit ausreichender Pause, 8 × 50 m locker."]]},{"id":"gym","name":"Barn Gym","plans":[["Oberkörper","Klimmzüge, Liegestütze, Rudern, Dips: je 3 Sätze, sauber und mit Reserve."],["Unterkörper","Kniebeugen, Ausfallschritte, Hüftheben, Wadenheben: je 3 Sätze."],["Ganzkörper","Kniebeugen, Klimmzüge, Liegestütze, Plank: je 3 Sätze."]]},{"id":"yoga","name":"Yoga","plans":[["Yoga · Video 1",""],["Yoga · Video 2",""],["Yoga · Video 3",""]]},{"id":"run","name":"Laufen","plans":[["Locker","25–35 Minuten im Gesprächstempo."],["Ausdauer","40 Minuten locker, bei Bedarf kürzer."],["Intervalle","10 Minuten locker, 4 × 2 Minuten zügig mit 2 Minuten locker, 10 Minuten auslaufen."]]}];
+const defaultRoutine = () => ({priorities:Object.fromEntries(sports.map(s=>[s.id,2])), meals:[]});
+function normalizeRoutine(value, plan) {
+ const base=defaultRoutine();
+ for(const s of sports) base.priorities[s.id]=level(value?.priorities?.[s.id]);
+ base.meals=Array.isArray(value?.meals)&&value.meals.every(isTextList)&&value.meals.every(m=>m.length===3)?value.meals:plan.meals.filter(m=>m.length===3);
+ return base;
+}
 function emptyState() {
   const start = monday();
-  return {projects: Object.create(null), checks: {}, start, plan: emptyPlan()};
+  return {projects: Object.create(null), checks: {}, start, plan: emptyPlan(), routine:defaultRoutine()};
 }
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -74,7 +82,7 @@ function validate(data, fallbackPlan = emptyPlan()) {
   }
   const rotate = arr => arr.map((_,i)=>arr[(i-offset+7)%7]);
   const normalizedPlan = offset ? {...plan,training:rotate(plan.training),meals:rotate(plan.meals),programs:rotate(plan.programs)} : plan;
-  return {projects, checks, start, plan:normalizedPlan};
+  return {projects, checks, start, plan:normalizedPlan, routine:normalizeRoutine(data.routine,normalizedPlan)};
 }
 
 const trainingId = (dayIndex, entry) => entry < 2 ? 't' + (dayIndex * 2 + entry) : `t${dayIndex}-${entry}`;
@@ -114,12 +122,26 @@ function date(index) {
 }
 
 const checkKey = id => {
+  if (id.startsWith('r')) return 'routine:'+id;
   if (id.startsWith('g')) return state.start + ':' + id;
   const d = new Date();
   if (['today','training','food'].includes(page)) d.setDate(d.getDate()+day);
   else { const slot = id.startsWith('s') ? Number(id.slice(1)) : id.includes('-') ? Number(id.slice(1).split('-')[0]) : Math.floor(Number(id.slice(1))/2); d.setDate(d.getDate()+(slot-todayIndex()+7)%7); }
   return monday(d)+':'+id;
 };
+function scheduled(index) {
+ const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+index);
+ const n=Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);
+ const pool=sports.flatMap(s=>Array(state.routine.priorities[s.id]).fill(s));
+ const order=[];const counts=Object.fromEntries(sports.map(s=>[s.id,0]));
+ while(order.length<pool.length){const s=sports.filter(s=>counts[s.id]<state.routine.priorities[s.id]).sort((a,b)=>(counts[a.id]/state.routine.priorities[a.id]-counts[b.id]/state.routine.priorities[b.id])||(state.routine.priorities[b.id]-state.routine.priorities[a.id]))[0];order.push(s);counts[s.id]++;}
+ const pick=order[((n%order.length)+order.length)%order.length];
+ const variant=((Math.floor(n/order.length)+order.slice(0,((n%order.length)+order.length)%order.length).filter(s=>s.id===pick.id).length)%3+3)%3;
+ return {id:'r'+n+'-'+pick.id+'-'+variant, sport:pick, plan:pick.plans[variant], n};
+}
+function routinePage(){
+ return header('Routine')+'<h2>Training</h2>'+sports.map(s=>'<div class="panel"><div class="row"><h2>'+s.name+'</h2><button class="rating-button level-'+state.routine.priorities[s.id]+'" data-sport="'+s.id+'">'+levelNames[state.routine.priorities[s.id]]+' ⌄</button></div>'+s.plans.map(p=>'<details><summary>'+escapeHtml(p[0])+'</summary><p>'+escapeHtml(p[1]||'Video deiner Wahl')+'</p></details>').join('')+'</div>').join('')+'<h2>Ernährung</h2><p class="muted">Deine Mahlzeiten-Kombinationen wechseln im Tagesplan.</p>'+state.routine.meals.map((m,i)=>'<div class="panel">'+m.map(escapeHtml).join(' · ')+'<button data-remove-meal="'+i+'">Entfernen</button></div>').join('')+'<form class="panel" data-form="meal"><label>Frühstück<input name="name" required></label><label>Mittagessen<input name="lunch" required></label><label>Abendessen<input name="dinner" required></label><button>Menü hinzufügen</button></form>';
+}
 function checklistItem(id, title) {
   return `<label><input type="checkbox" data-check="${escapeHtml(id)}" ${state.checks[checkKey(id)] ? 'checked' : ''}><span>${escapeHtml(title)}</span></label>`;
 }
@@ -134,7 +156,7 @@ const header = title => `<div class="row"><h1>${escapeHtml(title)}</h1><button d
 
 
 function home() {
-  const training = state.plan.training.flatMap((entries, index) => entries.map((_, entry) => trainingId(index, entry)));
+  const training = weekdays.map(index=>scheduled(index).id);
   const nutrition = weekdays.map(index => 's' + index);
   const completed = ids => ids.filter(id => state.checks[checkKey(id)]).length;
   const trainingDone = completed(training);
@@ -174,9 +196,11 @@ function topTasks() {
 function week() {
   const selection = weekdays.map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${index === 0 ? 'Heute' : ['Mo','Di','Mi','Do','Fr','Sa','So'][(todayIndex()+index)%7]}</button>`).join('');
   const slot = (todayIndex()+day)%7;
-  const program = state.plan.programs[slot];
-  const training = state.plan.training[slot].map((title, entry) => checklistItem(trainingId(slot, entry), title)).join('');
-  const meals = state.plan.meals[slot].map((meal, index) =>
+  const session=scheduled(day);
+  const program={title:session.plan[0],text:session.plan[1]||'Video deiner Wahl'};
+  const training=checklistItem(session.id,session.sport.name+' · '+session.plan[0]);
+  const menus=state.routine.meals;
+  const meals = (menus.length?menus[((session.n%menus.length)+menus.length)%menus.length]:[]).map((meal, index) =>
     `<p><small>${['Frühstück', 'Mittagessen', 'Abendessen'][index] ?? 'Weitere Mahlzeit'}</small><br>${escapeHtml(meal)}</p>`).join('');
   return header({today: 'Tagesplan', training: 'Training', food: 'Ernährung'}[page]) + `<div class="week">${selection}</div><p class="muted">${date(day)}</p>`
     + (page === 'today' ? topTasks() : '')
@@ -211,6 +235,7 @@ function settings() {
 function render() {
   if (page === 'home') app.innerHTML = home();
   else if (['today', 'training', 'food'].includes(page)) app.innerHTML = week();
+  else if (page === 'routine') app.innerHTML = routinePage();
   else if (page === 'shop') app.innerHTML = header('Einkaufsliste')
     + (state.plan.groceries.map((title,index)=>`<div class="task"><label><input type="checkbox" data-check="g${index}" ${state.checks[checkKey('g'+index)]?'checked':''}><span data-rename-grocery="${index}" style="user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-y">${escapeHtml(title)}</span></label><button class="del" data-delete-grocery="${index}" aria-label="Eintrag löschen">×</button></div>`).join('') || '<p>Keine Einträge hinterlegt.</p>')
     + '<form class="add" data-form="grocery"><input name="name" type="text" placeholder="Neuer Einkauf" aria-label="Neuer Einkauf" required><button>Hinzufügen</button></form>';
@@ -335,7 +360,17 @@ function ask(message, title='Bitte bestätigen') {
 document.addEventListener('click', async event => {
   const button = event.target.closest('button, [data-go]');
   if (!button) return;
-  if(button.dataset.rate){
+  if(button.dataset.sport){
+ const id=button.dataset.sport;
+ const dialog=document.querySelector('#rating-dialog');
+ dialog.querySelector('h2').textContent='Trainingspriorität';
+ dialog.querySelectorAll('[data-level]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.level)===state.routine.priorities[id])));
+ dialog.returnValue='';
+ dialog.addEventListener('close',()=>{if(['1','2','3'].includes(dialog.returnValue)&&save({...state,routine:{...state.routine,priorities:{...state.routine.priorities,[id]:Number(dialog.returnValue)}}}))render();},{once:true});
+ dialog.showModal();
+ } else if(button.dataset.removeMeal!==undefined){
+ if(await ask('Dieses Menü entfernen?')&&save({...state,routine:{...state.routine,meals:state.routine.meals.filter((_,i)=>i!==Number(button.dataset.removeMeal))}}))render();
+ } else if(button.dataset.rate){
     const {rate:k,project:name,id}=button.dataset;
     const task=state.projects[name]?.find(t=>t.id===id);
     if(!task||!['priority','urgency'].includes(k))return;
@@ -426,6 +461,7 @@ app.addEventListener('submit', event => {
   const form = event.target;
   const title = new FormData(form).get('name').trim();
   if (!title) return;
+  if(form.dataset.form==='meal'){const f=new FormData(form);const m=[title,f.get('lunch').trim(),f.get('dinner').trim()];if(m.every(Boolean)&&save({...state,routine:{...state.routine,meals:[...state.routine.meals,m]}}))render();return;}
   if(form.dataset.form==='grocery'){if(save({...state,plan:{...state.plan,groceries:[...state.plan.groceries,title]}}))render();return;}
   if (form.dataset.form === 'project') {
     if (Object.hasOwn(state.projects, title)) {
