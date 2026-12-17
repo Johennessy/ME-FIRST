@@ -246,12 +246,6 @@ function secondaryTasks(index){const a=state.routine.secondary?.[dayNumber(index
 function dayProgress(index){const n=dayNumber(index),session=scheduled(index),tasks=dailyTasks(index);const menus=state.routine.meals;const meals=menus.length?menus[((n%menus.length)+menus.length)%menus.length]:[];const d=new Date();d.setDate(d.getDate()+index);const slot=((todayIndex()+index)%7+7)%7;const ids=meals.map((_,i)=>'routine:meal-'+n+'-'+i);ids.push(monday(d)+':s'+slot);ids.push(...dailySessions(index).map(s=>'routine:'+s.id));const secondary=secondaryTasks(index);const done=tasks.filter(t=>t.done).length+ids.filter(id=>state.checks[id]).length+secondary.filter(t=>t.done).length;return {done,total:tasks.length+ids.length+secondary.length};}
 function progressPanel(index){const p=dayProgress(index);return `<div class="panel daily-progress"><small>${date(index)}</small><h2>${Math.round(p.done/Math.max(1,p.total)*100)} %</h2><progress value="${p.done}" max="${p.total||1}"></progress><p>${p.done}/${p.total} Tagespunkte erledigt</p></div>`;}
 function home() {
-  const training = weekdays.flatMap(index=>dailySessions(index)).map(s=>s.id);
-  const nutrition = weekdays.map(index => 's' + index);
-  const completed = ids => ids.filter(id => state.checks[checkKey(id)]).length;
-  const trainingDone = completed(training);
-  const foodDone = completed(nutrition);
-  const total = training.length + nutrition.length;
   const daily=dayProgress(0);
   return `<div class="row"><h1>My Coach</h1>${themeButton()}</div>
     <div class="panel" data-go="today" role="button" tabindex="0" style="cursor:pointer"><small>${date(0)}</small>
@@ -260,8 +254,8 @@ function home() {
       <p>${daily.done}/${daily.total} Tagespunkte erledigt</p>
       <div class="day-link"><strong>Tagesplan</strong></div></div>
     <h2>Gesundheit</h2>
-    <div class="grid">${tile('training', 'Training', trainingDone, training.length, true)}
-    ${tile('food', 'Ernährung', foodDone, nutrition.length, true)}</div>
+    <div class="grid"><button class="tile primary health-tile" data-go="training"><strong>Training</strong></button>
+    <button class="tile primary health-tile" data-go="food"><strong>Ernährung</strong></button></div>
     <h2>Projekte</h2>
     <div class="grid">${Object.entries(state.projects).map(([name, tasks]) =>
       `<div class="project-tile">${tile('project:' + name, name, tasks.filter(task => task.done).length, tasks.length)}<button type="button" class="project-x" hidden data-delete-project="${escapeHtml(name)}" aria-label="${escapeHtml(name)} löschen">×</button></div>`).join('')}</div>
@@ -333,7 +327,7 @@ function week() {
   return header({today: 'Tagesplan', training: 'Training', food: 'Ernährung'}[page]) + `<div class="timeline-viewport" data-swipe-week><div class="timeline-track">${selection}</div></div><p class="muted">${date(day)}</p>`
     + (page === 'today' ? progressPanel(day)+topTasks()+secondaryPanel() : '')
     + (page === 'food' ? '' : `<div class="panel"><h2>Training</h2>${training || '<p>Für diesen Tag ist kein Training hinterlegt.</p>'}
-      ${page==='today'?'<button class="variant-add" data-add-daily-sport aria-label="Training hinzufügen">＋</button>':''}</div>`)
+      <button class="variant-add" data-add-daily-sport aria-label="Training hinzufügen">＋</button></div>`)
     + (page === 'training' ? '' : `<div class="panel"><h2>Ernährung</h2>${meals || '<p>Für diesen Tag sind keine Mahlzeiten hinterlegt.</p>'}
       ${checklistItem('s' + slot, 'Kein zugesetzter Zucker')}<p><button data-go="shop">Einkaufsliste</button></p></div>`);
 }
