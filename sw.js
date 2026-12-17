@@ -1,6 +1,6 @@
 const scope = self.registration.scope;
 const cachePrefix = `me-first:${scope}:`;
-const cacheName = `${cachePrefix}4`;
+const cacheName = `${cachePrefix}5`;
 const entry = new URL('./', scope).href;
 const assets = ['', 'index.html', 'app.js', 'manifest.json', 'icon-192.png', 'icon-512.png']
   .map(path => new URL(path, scope).href);
@@ -28,8 +28,8 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET' || !url.href.startsWith(scope)) return;
 
   if (request.mode === 'navigate' && assets.slice(0, 2).includes(url.origin + url.pathname)) {
-    event.respondWith(caches.open(cacheName).then(cache => cache.match(entry)));
+    event.respondWith(fetch(request, {cache: 'no-store'}).then(async response => { if (!response.ok) throw new Error('network'); const cache = await caches.open(cacheName); await cache.put(entry, response.clone()); return response; }).catch(async () => (await caches.open(cacheName)).match(entry)));
   } else if (assets.includes(url.href)) {
-    event.respondWith(caches.open(cacheName).then(async cache => (await cache.match(request)) ?? fetch(request)));
+    event.respondWith(fetch(request, {cache: 'no-store'}).then(async response => { if (!response.ok) throw new Error('network'); const cache = await caches.open(cacheName); await cache.put(request, response.clone()); return response; }).catch(async () => (await caches.open(cacheName)).match(request)));
   }
 });
