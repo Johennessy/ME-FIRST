@@ -18,11 +18,13 @@ function monday(value = new Date()) {
 const level = v => [1,2,3].includes(v) ? v : 2;
 const todayIndex = () => (new Date().getDay()+6)%7;
 const sports = [{"id":"swim","name":"Schwimmen","plans":[["Technik · 1.600 m","400 m locker, 8 × 50 m Technik, 6 × 100 m locker bis mittel, 200 m ausschwimmen."],["Ausdauer · 2.500 m","400 m einschwimmen, 10 × 100 m in kontrolliertem Tempo, 4 × 200 m locker, 300 m ausschwimmen."],["Intervalle · 2.000 m","400 m locker, 12 × 100 m zügig mit ausreichender Pause, 8 × 50 m locker."]]},{"id":"gym","name":"Barn Gym","plans":[["Oberkörper","Klimmzüge, Liegestütze, Rudern, Dips: je 3 Sätze, sauber und mit Reserve."],["Unterkörper","Kniebeugen, Ausfallschritte, Hüftheben, Wadenheben: je 3 Sätze."],["Ganzkörper","Kniebeugen, Klimmzüge, Liegestütze, Plank: je 3 Sätze."]]},{"id":"yoga","name":"Yoga","plans":[["Yoga · Video 1",""],["Yoga · Video 2",""],["Yoga · Video 3",""]]},{"id":"run","name":"Laufen","plans":[["Locker","25–35 Minuten im Gesprächstempo."],["Ausdauer","40 Minuten locker, bei Bedarf kürzer."],["Intervalle","10 Minuten locker, 4 × 2 Minuten zügig mit 2 Minuten locker, 10 Minuten auslaufen."]]}];
-const defaultRoutine = () => ({priorities:Object.fromEntries(sports.map(s=>[s.id,2])), meals:[]});
+const defaultRoutine = () => ({priorities:Object.fromEntries(sports.map(s=>[s.id,2])), meals:[], variants:{}, history:{}});
 function normalizeRoutine(value, plan) {
  const base=defaultRoutine();
  for(const s of sports) base.priorities[s.id]=level(value?.priorities?.[s.id]);
  base.meals=Array.isArray(value?.meals)&&value.meals.every(isTextList)&&value.meals.every(m=>m.length===3)?value.meals:plan.meals.filter(m=>m.length===3);
+ base.variants=Object.fromEntries(sports.filter(s=>Array.isArray(value?.variants?.[s.id])&&value.variants[s.id].length===3&&value.variants[s.id].every(p=>isTextList(p)&&p.length===2)).map(s=>[s.id,value.variants[s.id]]));
+ base.history=isObject(value?.history)?Object.fromEntries(Object.entries(value.history).filter(([k,v])=>/^\d+$/.test(k)&&isObject(v)&&sports.some(s=>s.id===v.sport?.id)&&isTextList(v.plan)&&v.plan.length===2&&typeof v.id==='string'&&Number(k)===v.n)):{};
  return base;
 }
 function emptyState() {
@@ -89,6 +91,7 @@ const trainingId = (dayIndex, entry) => entry < 2 ? 't' + (dayIndex * 2 + entry)
 let state = emptyState();
 let page = 'home';
 let day = 0;
+let windowStart=0;
 try {
   const saved = localStorage.getItem(storageKey);
   if (saved !== null) state = validate(JSON.parse(saved));
@@ -108,7 +111,7 @@ function save(nextState) {
 }
 
 function go(destination) {
-  if (['today','training','food'].includes(destination)) day = 0;
+  if (['today','training','food'].includes(destination)) {day=0;windowStart=0;}
   page = destination;
   render();
   window.scrollTo(0, 0);
@@ -132,15 +135,16 @@ const checkKey = id => {
 function scheduled(index) {
  const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+index);
  const n=Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);
+ if(index<=0&&state.routine.history[n])return state.routine.history[n];
  const pool=sports.flatMap(s=>Array(state.routine.priorities[s.id]).fill(s));
  const order=[];const counts=Object.fromEntries(sports.map(s=>[s.id,0]));
  while(order.length<pool.length){const s=sports.filter(s=>counts[s.id]<state.routine.priorities[s.id]).sort((a,b)=>(counts[a.id]/state.routine.priorities[a.id]-counts[b.id]/state.routine.priorities[b.id])||(state.routine.priorities[b.id]-state.routine.priorities[a.id]))[0];order.push(s);counts[s.id]++;}
  const pick=order[((n%order.length)+order.length)%order.length];
  const variant=((Math.floor(n/order.length)+order.slice(0,((n%order.length)+order.length)%order.length).filter(s=>s.id===pick.id).length)%3+3)%3;
- return {id:'r'+n+'-'+pick.id+'-'+variant, sport:pick, plan:pick.plans[variant], n};
+ return {id:'r'+n+'-'+pick.id+'-'+variant, sport:pick, plan:(state.routine.variants[pick.id]||pick.plans)[variant], n};
 }
 function routinePage(){
- return header('Routine')+'<h2>Training</h2>'+sports.map(s=>'<div class="panel"><div class="row"><h2>'+s.name+'</h2><button class="rating-button level-'+state.routine.priorities[s.id]+'" data-sport="'+s.id+'">'+levelNames[state.routine.priorities[s.id]]+' ⌄</button></div>'+s.plans.map(p=>'<details><summary>'+escapeHtml(p[0])+'</summary><p>'+escapeHtml(p[1]||'Video deiner Wahl')+'</p></details>').join('')+'</div>').join('')+'<h2>Ernährung</h2><p class="muted">Deine Mahlzeiten-Kombinationen wechseln im Tagesplan.</p>'+state.routine.meals.map((m,i)=>'<div class="panel">'+m.map(escapeHtml).join(' · ')+'<button data-remove-meal="'+i+'">Entfernen</button></div>').join('')+'<form class="panel" data-form="meal"><label>Frühstück<input name="name" required></label><label>Mittagessen<input name="lunch" required></label><label>Abendessen<input name="dinner" required></label><button>Menü hinzufügen</button></form>';
+ return header('Routine')+'<h2>Training</h2>'+sports.map(s=>'<div class="panel"><div class="row"><h2>'+s.name+'</h2><button class="rating-button level-'+state.routine.priorities[s.id]+'" data-sport="'+s.id+'">'+levelNames[state.routine.priorities[s.id]]+' ⌄</button></div>'+(state.routine.variants[s.id]||s.plans).map((p,i)=>'<details data-variant="'+s.id+':'+i+'"><summary>'+escapeHtml(p[0])+'</summary><p>'+escapeHtml(p[1]||'Video deiner Wahl')+'</p></details>').join('')+'</div>').join('')+'<h2>Ernährung</h2><p class="muted">Deine Mahlzeiten-Kombinationen wechseln im Tagesplan.</p>'+state.routine.meals.map((m,i)=>'<div class="panel">'+m.map(escapeHtml).join(' · ')+'<button data-remove-meal="'+i+'">Entfernen</button></div>').join('')+'<form class="panel" data-form="meal"><label>Frühstück<input name="name" required></label><label>Mittagessen<input name="lunch" required></label><label>Abendessen<input name="dinner" required></label><button>Menü hinzufügen</button></form>';
 }
 function checklistItem(id, title) {
   return `<label><input type="checkbox" data-check="${escapeHtml(id)}" ${state.checks[checkKey(id)] ? 'checked' : ''}><span>${escapeHtml(title)}</span></label>`;
@@ -194,15 +198,15 @@ function topTasks() {
   return '<div class="panel"><h2>Top 3 · Prioritäten</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}"><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
 }
 function week() {
-  const selection = weekdays.map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${index === 0 ? 'Heute' : ['Mo','Di','Mi','Do','Fr','Sa','So'][(todayIndex()+index)%7]}</button>`).join('');
-  const slot = (todayIndex()+day)%7;
+  const selection = weekdays.map(i=>windowStart+i).map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${index === 0 ? 'Heute' : date(index)}</button>`).join('');
+  const slot = ((todayIndex()+day)%7+7)%7;
   const session=scheduled(day);
   const program={title:session.plan[0],text:session.plan[1]||'Video deiner Wahl'};
   const training=checklistItem(session.id,session.sport.name+' · '+session.plan[0]);
   const menus=state.routine.meals;
   const meals = (menus.length?menus[((session.n%menus.length)+menus.length)%menus.length]:[]).map((meal, index) =>
     `<p><small>${['Frühstück', 'Mittagessen', 'Abendessen'][index] ?? 'Weitere Mahlzeit'}</small><br>${escapeHtml(meal)}</p>`).join('');
-  return header({today: 'Tagesplan', training: 'Training', food: 'Ernährung'}[page]) + `<div class="week">${selection}</div><p class="muted">${date(day)}</p>`
+  return header({today: 'Tagesplan', training: 'Training', food: 'Ernährung'}[page]) + `<div class="timeline-controls"><button data-shift="-7" aria-label="Vorherige Woche">‹</button><button data-shift="0">Heute</button><button data-shift="7" aria-label="Nächste Woche">›</button></div><div class="week" data-swipe-week>${selection}</div><p class="muted">${date(day)}</p>`
     + (page === 'today' ? topTasks() : '')
     + (page === 'food' ? '' : `<div class="panel"><h2>Training</h2>${training || '<p>Für diesen Tag ist kein Training hinterlegt.</p>'}
       ${program ? `<details><summary>${escapeHtml(program.title)}</summary><p class="program">${escapeHtml(program.text)}</p></details>` : ''}</div>`)
@@ -265,6 +269,24 @@ async function requestPersistence() {
     : 'Der Browser hat dauerhaften Speicher nicht freigegeben. Du kannst deinen Stand als Backup sichern.';
 }
 
+let variantTimer,variantTarget,variantX,variantY,variantSuppress=false;
+function editVariant(el){
+ const [id,i]=el.dataset.variant.split(':');const s=sports.find(s=>s.id===id);if(!s)return;
+ const plans=state.routine.variants[id]||s.plans;const dialog=document.querySelector('#variant-dialog');
+ if(dialog.open)return;
+ dialog.querySelector('[name=title]').value=plans[i][0];dialog.querySelector('[name=description]').value=plans[i][1];dialog.returnValue='';
+ dialog.addEventListener('close',()=>{const title=dialog.querySelector('[name=title]').value.trim();if(dialog.returnValue!=='save'||!title)return;const updated=plans.map((p,j)=>j===Number(i)?[title,dialog.querySelector('[name=description]').value.trim()]:p);if(save({...state,routine:{...state.routine,variants:{...state.routine.variants,[id]:updated}}}))render();},{once:true});dialog.showModal();
+}
+function cancelVariant(){clearTimeout(variantTimer);variantTarget=null;}
+app.addEventListener('pointerdown',e=>{cancelVariant();variantSuppress=false;const el=e.target.closest('[data-variant]');if(!el||e.button!==0)return;variantTarget=el;variantX=e.clientX;variantY=e.clientY;variantTimer=setTimeout(()=>{if(variantTarget===el){variantSuppress=true;editVariant(el);cancelVariant();}},550);});
+app.addEventListener('pointermove',e=>{if(variantTarget&&Math.hypot(e.clientX-variantX,e.clientY-variantY)>10)cancelVariant();});
+window.addEventListener('pointerup',cancelVariant);window.addEventListener('pointercancel',cancelVariant);
+app.addEventListener('contextmenu',e=>{const el=e.target.closest('[data-variant]');if(el){e.preventDefault();cancelVariant();variantSuppress=true;editVariant(el);}});
+app.addEventListener('click',e=>{if(variantSuppress&&e.target.closest('[data-variant]')){e.preventDefault();e.stopPropagation();variantSuppress=false;}},true);
+let swipe=null;
+app.addEventListener('pointerdown',e=>{if(e.target.closest('[data-swipe-week]'))swipe={x:e.clientX,y:e.clientY,id:e.pointerId};});
+app.addEventListener('pointercancel',()=>swipe=null);
+app.addEventListener('pointerup',e=>{if(!swipe||swipe.id!==e.pointerId)return;const dx=e.clientX-swipe.x,dy=e.clientY-swipe.y;swipe=null;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.3){windowStart+=dx>0?-7:7;day=windowStart;render();}});
 let renameTimer, renameTarget, renameX, renameY, suppressRename;
 function renameTask(el) {
   const name=el.dataset.project, id=el.dataset.rename;
@@ -407,7 +429,9 @@ document.addEventListener('click', async event => {
       if(match&&Number(match[2])>index)checks[match[1]+':g'+(Number(match[2])-1)]=value;
     }
     if(save({...state,checks,plan:{...state.plan,groceries}}))render();
-  } else if (button.dataset.day !== undefined) {
+  } else if(button.dataset.shift!==undefined){
+ const shift=Number(button.dataset.shift);windowStart=shift?windowStart+shift:0;day=windowStart;render();
+ } else if (button.dataset.day !== undefined) {
     day = Number(button.dataset.day);
     render();
   } else if (button.dataset.delete !== undefined && await ask('Diese Aufgabe entfernen?','Aufgabe löschen')) {
@@ -423,6 +447,7 @@ app.addEventListener('change', async event => {
   let next = state;
   if (field.dataset.check !== undefined) {
     next = {...state, checks: {...state.checks, [checkKey(field.dataset.check)]: field.checked}};
+    if(field.dataset.check.startsWith('r')&&field.checked){const session=scheduled(day);next.routine={...state.routine,history:{...state.routine.history,[session.n]:session}};}
   } else if (field.dataset.rating !== undefined) {
     const name = field.dataset.project;
     const k = field.dataset.rating;
