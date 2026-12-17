@@ -1,6 +1,6 @@
 const scope = self.registration.scope;
 const cachePrefix = `me-first:${scope}:`;
-const cacheName = `${cachePrefix}1`;
+const cacheName = `${cachePrefix}2`;
 const entry = new URL('./', scope).href;
 const assets = ['', 'index.html', 'app.js', 'manifest.json', 'icon-192.png', 'icon-512.png']
   .map(path => new URL(path, scope).href);
@@ -9,6 +9,7 @@ self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(cacheName);
     await cache.addAll(assets.map(url => new Request(url, {cache: 'reload'})));
+    await self.skipWaiting();
   })());
 });
 
