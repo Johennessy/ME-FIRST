@@ -115,7 +115,7 @@ function home() {
     ${tile('food', 'Ernährung', foodDone, nutrition.length, true)}</div>
     <h2>Projektarbeit</h2>
     <div class="grid">${Object.entries(state.projects).map(([name, tasks]) =>
-      `<div style="display:grid;gap:4px;min-width:0">${tile('project:' + name, name, tasks.filter(task => task.done).length, tasks.length)}<button class="del" data-delete-project="${escapeHtml(name)}" aria-label="${escapeHtml(name)} löschen">Projekt löschen</button></div>`).join('')}</div>
+      `<div class="project-tile">${tile('project:' + name, name, tasks.filter(task => task.done).length, tasks.length)}<button type="button" class="project-x" hidden data-delete-project="${escapeHtml(name)}" aria-label="${escapeHtml(name)} löschen">×</button></div>`).join('')}</div>
     <form class="add" data-form="project"><input name="name" type="text" aria-label="Neues Projekt" placeholder="Neues Projekt" required><button>Hinzufügen</button></form>
     ${Object.keys(state.projects).length ? '' : '<p><button data-go="settings">Vorhandenes Backup importieren</button></p>'}`;
 }
@@ -185,6 +185,54 @@ async function requestPersistence() {
     ? 'Dauerhafter Browserspeicher ist aktiv. Ein Backup schützt auch beim Löschen der Browserdaten.'
     : 'Der Browser hat dauerhaften Speicher nicht freigegeben. Du kannst deinen Stand als Backup sichern.';
 }
+
+let holdTimer, holdTarget, holdX, holdY, suppressTile;
+function cancelHold() { clearTimeout(holdTimer); holdTarget = null; }
+function hideProjectX() { app.querySelectorAll('.project-x').forEach(x => x.hidden = true); }
+function revealProjectX(tile) {
+  hideProjectX();
+  tile.parentElement.querySelector('.project-x').hidden = false;
+}
+app.addEventListener('pointerdown', event => {
+  cancelHold();
+  suppressTile = null;
+  const tile = event.target.closest('.project-tile > .tile');
+  if (!tile || event.button !== 0 || !event.isPrimary) return;
+  holdTarget = tile; holdX = event.clientX; holdY = event.clientY;
+  holdTimer = setTimeout(() => {
+    if (holdTarget !== tile) return;
+    revealProjectX(tile);
+    suppressTile = tile;
+  }, 550);
+});
+app.addEventListener('pointermove', event => {
+  if (holdTarget && Math.hypot(event.clientX - holdX, event.clientY - holdY) > 10) cancelHold();
+});
+window.addEventListener('pointerup', cancelHold);
+window.addEventListener('pointercancel', cancelHold);
+app.addEventListener('contextmenu', event => {
+  const tile = event.target.closest('.project-tile > .tile');
+  if (!tile) return;
+  event.preventDefault();
+  cancelHold();
+  revealProjectX(tile);
+  suppressTile = tile;
+});
+app.addEventListener('keydown', event => {
+  const tile = event.target.closest('.project-tile > .tile');
+  if (tile && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+    event.preventDefault(); revealProjectX(tile); tile.parentElement.querySelector('.project-x').focus();
+  }
+  if (event.key === 'Escape') hideProjectX();
+});
+document.addEventListener('click', event => {
+  const tile = event.target.closest('.project-tile > .tile');
+  if (tile && suppressTile === tile) {
+    suppressTile = null;
+    event.preventDefault(); event.stopImmediatePropagation(); return;
+  }
+  if (!event.target.closest('.project-tile')) hideProjectX();
+}, true);
 
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
