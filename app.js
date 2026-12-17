@@ -236,7 +236,7 @@ function home() {
   const foodDone = completed(nutrition);
   const total = training.length + nutrition.length;
   const daily=dayProgress(0);
-  return `<h1>ME FIRST</h1>
+  return `<h1>My Coach</h1>
     <div class="panel" data-go="today" role="button" tabindex="0" style="cursor:pointer"><small>${date(0)}</small>
       <h2>${Math.round(daily.done / Math.max(1,daily.total) * 100)} %</h2>
       <progress value="${daily.done}" max="${daily.total||1}"></progress>
@@ -322,7 +322,7 @@ function exportBackup() {
   const url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], {type: 'application/json'}));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'me-first-backup.json';
+  link.download = 'my-coach-backup.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
