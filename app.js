@@ -18,7 +18,7 @@ function monday(value = new Date()) {
 const level = v => [1,2,3].includes(v) ? v : 2;
 const todayIndex = () => (new Date().getDay()+6)%7;
 const sports = [{"id":"swim","name":"Schwimmen","plans":[["Technik · 1.600 m","400 m locker, 8 × 50 m Technik, 6 × 100 m locker bis mittel, 200 m ausschwimmen."],["Ausdauer · 2.500 m","400 m einschwimmen, 10 × 100 m in kontrolliertem Tempo, 4 × 200 m locker, 300 m ausschwimmen."],["Intervalle · 2.000 m","400 m locker, 12 × 100 m zügig mit ausreichender Pause, 8 × 50 m locker."]]},{"id":"gym","name":"Barn Gym","plans":[["Oberkörper","Klimmzüge, Liegestütze, Rudern, Dips: je 3 Sätze, sauber und mit Reserve."],["Unterkörper","Kniebeugen, Ausfallschritte, Hüftheben, Wadenheben: je 3 Sätze."],["Ganzkörper","Kniebeugen, Klimmzüge, Liegestütze, Plank: je 3 Sätze."]]},{"id":"yoga","name":"Yoga","plans":[["Yoga · Video 1",""],["Yoga · Video 2",""],["Yoga · Video 3",""]]},{"id":"run","name":"Laufen","plans":[["Locker","25–35 Minuten im Gesprächstempo."],["Ausdauer","40 Minuten locker, bei Bedarf kürzer."],["Intervalle","10 Minuten locker, 4 × 2 Minuten zügig mit 2 Minuten locker, 10 Minuten auslaufen."]]}];
-const defaultRoutine = () => ({priorities:Object.fromEntries(sports.map(s=>[s.id,2])), meals:[], variants:{}, history:{}, dailyTasks:{}, activities:sports.map(s=>({...s}))});
+const defaultRoutine = () => ({priorities:Object.fromEntries(sports.map(s=>[s.id,2])), meals:[], variants:{}, history:{}, dailyTasks:{}, moves:[], activities:sports.map(s=>({...s}))});
 function normalizeRoutine(value, plan) {
  const base=defaultRoutine();
  if(Array.isArray(value?.activities))base.activities=value.activities.filter(s=>isObject(s)&&typeof s.id==='string'&&/^[a-zA-Z0-9-]+$/.test(s.id)&&typeof s.name==='string'&&Array.isArray(s.plans)&&s.plans.length<=5&&s.plans.every(p=>isTextList(p)&&p.length===2));
@@ -27,6 +27,7 @@ function normalizeRoutine(value, plan) {
  base.variants=Object.fromEntries(base.activities.filter(s=>Array.isArray(value?.variants?.[s.id])&&value.variants[s.id].length<=5&&value.variants[s.id].every(p=>isTextList(p)&&p.length===2)).map(s=>[s.id,value.variants[s.id]]));
  base.history=isObject(value?.history)?Object.fromEntries(Object.entries(value.history).filter(([k,v])=>/^\d+$/.test(k)&&isObject(v)&&typeof v.sport?.id==='string'&&typeof v.sport?.name==='string'&&isTextList(v.plan)&&v.plan.length===2&&typeof v.id==='string'&&Number(k)===v.n)):{};
  base.dailyTasks=isObject(value?.dailyTasks)?Object.fromEntries(Object.entries(value.dailyTasks).filter(([k,v])=>/^\d+$/.test(k)&&Array.isArray(v)&&v.every(t=>isObject(t)&&typeof t.id==='string'&&typeof t.name==='string'&&typeof t.t==='string'))):{};
+ base.moves=Array.isArray(value?.moves)?value.moves.filter(m=>isObject(m)&&typeof m.id==='string'&&Number.isInteger(m.target)&&Number.isInteger(m.origin)):[];
  return base;
 }
 function emptyState() {
@@ -171,10 +172,27 @@ function dailyTasks(index){
  const completedFor=n=>(state.routine.dailyTasks[n]||[]).map(t=>{const live=state.projects[t.name]?.find(x=>x.id===t.id);return live?{...live,name:t.name}:t;}).filter(t=>t.done);
  if(index<0)return completedFor(today+index);
  const ranked=rankedTasks();
- let offset=0;
- for(let i=0;i<index;i++)offset+=Math.max(0,3-completedFor(today+i).length);
- const completed=completedFor(today+index);
- return [...completed,...ranked.slice(offset,offset+Math.max(0,3-completed.length))];
+ const moves=(state.routine.moves||[]).filter(m=>m.target>=today&&ranked.some(t=>t.id===m.id));
+ const pinned=new Set(moves.map(m=>m.id));
+ const pool=ranked.filter(t=>!pinned.has(t.id));
+ let offset=0,result=[];
+ for(let i=0;i<=index;i++){
+  const n=today+i, completed=completedFor(n);
+  const incoming=moves.filter(m=>m.target===n).map(m=>ranked.find(t=>t.id===m.id));
+  const extra=incoming.length;
+  const count=Math.max(0,3-completed.length);
+  result=[...completed,...incoming,...pool.slice(offset,offset+count)];
+  offset+=count;
+ }
+ return result;
+}
+function moveDaily(id,delta){
+ const origin=dayNumber(day),target=origin+delta;
+ if(target<dayNumber(0))return;
+ const task=dailyTasks(day).find(t=>t.id===id&&!t.done);if(!task)return;
+ const moves=(state.routine.moves||[]).filter(m=>m.id!==id&&m.target>=dayNumber(0));
+ moves.push({id,origin,target});
+ if(save({...state,routine:{...state.routine,moves}}))render();
 }
 function ensureDaily(){
  if(page!=='today'||day<0)return;
@@ -220,7 +238,7 @@ function topTasks() {
   const offset=day;
   const top=dailyTasks(offset);
   const matrix='<details><summary>Prioritätenliste anzeigen</summary><table class="matrix"><thead><tr><th>P / D</th><th>Niedrig</th><th>Mittel</th><th>Hoch</th></tr></thead><tbody>'+[3,2,1].map(p=>'<tr><th>'+levelNames[p]+'</th>'+[1,2,3].map(d=>'<td>'+ranked.filter(t=>t.priority===p&&t.urgency===d).length+'</td>').join('')+'</tr>').join('')+'</tbody></table><small>Priorität × Dringlichkeit · Anzahl offener Aufgaben</small></details>';
-  return '<div class="panel"><h2>Top 3 · Prioritäten</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}" ${t.done?'checked':''} ${state.projects[t.name]?.some(x=>x.id===t.id)?'':'disabled'}><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
+  return '<div class="panel"><h2>Tagesaufgaben · '+top.length+'</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}" ${t.done?'checked':''} ${state.projects[t.name]?.some(x=>x.id===t.id)?'':'disabled'}><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label>${!t.done&&day>=0?`<div class="day-move"><button data-move-id="${escapeHtml(t.id)}" data-move-delta="-1" ${day===0?'disabled':''} aria-label="Einen Tag früher">←</button><button data-move-id="${escapeHtml(t.id)}" data-move-delta="1" aria-label="Einen Tag später">→</button></div>`:''}</div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
 }
 function week() {
   const selection = Array.from({length:21},(_,i)=>windowStart+i-7).map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${index === 0 ? 'Heute' : date(index)}</button>`).join('');
@@ -612,3 +630,5 @@ if ('serviceWorker' in navigator) {
     .then(() => { status.textContent = 'Offline verfügbar'; })
     .catch(() => { status.textContent = 'Offline-Funktion konnte nicht eingerichtet werden.'; });
 }
+
+app.addEventListener('click',event=>{const button=event.target.closest('[data-move-id]');if(button&&!button.disabled)moveDaily(button.dataset.moveId,Number(button.dataset.moveDelta));});
