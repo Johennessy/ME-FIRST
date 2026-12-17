@@ -271,7 +271,7 @@ function rankedTasks() {
     .sort((a,b)=>(b.priority*b.urgency-a.priority*a.urgency)||(b.priority-a.priority)||(b.urgency-a.urgency)||((order.get(a.id)??Infinity)-(order.get(b.id)??Infinity)));
 }
 function ratings(task,name) {
-  return '<div class="ratings">'+['priority','urgency'].map(k=>`<div class="rating-label">${k==='priority'?'Priorität':'Dringlichkeit'}<button type="button" class="rating-button level-${level(task[k])}" data-rate="${k}" data-project="${escapeHtml(name)}" data-id="${escapeHtml(task.id)}">${levelNames[level(task[k])]} <span aria-hidden="true">⌄</span></button></div>`).join('')+'</div>';
+  return '<div class="ratings" style="display:grid;grid-template-columns:90px 90px;justify-content:end;width:100%;margin:2px 0 12px;gap:12px">'+['priority','urgency'].map(k=>`<div class="rating-label">${k==='priority'?'Priorität':'Dringlichkeit'}<button type="button" class="rating-button level-${level(task[k])}" data-rate="${k}" data-project="${escapeHtml(name)}" data-id="${escapeHtml(task.id)}">${levelNames[level(task[k])]} <span aria-hidden="true">⌄</span></button></div>`).join('')+'</div>';
 }
 function sameRank(a,b){return !!a&&!!b&&!a.done&&!b.done&&a.priority===b.priority&&a.urgency===b.urgency;}
 function reorderDaily(id,delta){
