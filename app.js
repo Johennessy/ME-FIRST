@@ -253,7 +253,7 @@ function home() {
       <h2>${Math.round(daily.done / Math.max(1,daily.total) * 100)} %</h2>
       <progress value="${daily.done}" max="${daily.total||1}"></progress>
       <p>${daily.done}/${daily.total} Tagespunkte erledigt</p>
-      <div class="day-link"><strong>Tagesplan</strong><span aria-hidden="true">→</span></div></div>
+      <div class="day-link"><strong>Tagesplan</strong></div></div>
     <h2>Persönliche Prioritäten</h2>
     <div class="grid">${tile('training', 'Training', trainingDone, training.length, true)}
     ${tile('food', 'Ernährung', foodDone, nutrition.length, true)}</div>
@@ -330,7 +330,7 @@ function week() {
     + (page === 'food' ? '' : `<div class="panel"><h2>Training</h2>${training || '<p>Für diesen Tag ist kein Training hinterlegt.</p>'}
       ${page==='today'?'<button class="variant-add" data-add-daily-sport aria-label="Training hinzufügen">＋</button>':''}</div>`)
     + (page === 'training' ? '' : `<div class="panel"><h2>Ernährung</h2>${meals || '<p>Für diesen Tag sind keine Mahlzeiten hinterlegt.</p>'}
-      ${checklistItem('s' + slot, 'Kein zugesetzter Zucker')}<p><button data-go="shop">Einkaufsliste →</button></p></div>`);
+      ${checklistItem('s' + slot, 'Kein zugesetzter Zucker')}<p><button data-go="shop">Einkaufsliste</button></p></div>`);
 }
 
 function project(name) {
