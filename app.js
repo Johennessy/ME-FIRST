@@ -254,10 +254,10 @@ function home() {
       <progress value="${daily.done}" max="${daily.total||1}"></progress>
       <p>${daily.done}/${daily.total} Tagespunkte erledigt</p>
       <div class="day-link"><strong>Tagesplan</strong></div></div>
-    <h2>Persönliche Prioritäten</h2>
+    <h2>Gesundheit</h2>
     <div class="grid">${tile('training', 'Training', trainingDone, training.length, true)}
     ${tile('food', 'Ernährung', foodDone, nutrition.length, true)}</div>
-    <h2>Projektarbeit</h2>
+    <h2>Projekte</h2>
     <div class="grid">${Object.entries(state.projects).map(([name, tasks]) =>
       `<div class="project-tile">${tile('project:' + name, name, tasks.filter(task => task.done).length, tasks.length)}<button type="button" class="project-x" hidden data-delete-project="${escapeHtml(name)}" aria-label="${escapeHtml(name)} löschen">×</button></div>`).join('')}</div>
     <form class="add" data-form="project"><input name="name" type="text" aria-label="Neues Projekt" placeholder="Neues Projekt" required><button>Hinzufügen</button></form>
@@ -346,13 +346,9 @@ function project(name) {
 }
 
 function settings() {
-  return header('Daten & Woche') + `<div class="panel">
-    <p>Aufgaben und Fortschritte bleiben im Speicher dieses Browserprofils. Sichere deinen Stand als Backup.</p>
-    <button id="export">Backup exportieren</button>
-    <p><label>Backup importieren <input type="file" id="import" accept=".json,application/json"></label></p>
-    <button id="persist">Dauerhaften Browserspeicher anfragen</button><p id="storage-result" role="status"></p></div>
-    <div class="panel"><label>Wochenstart <input type="date" id="start" value="${escapeHtml(state.start)}"></label>
-    <p class="muted">Die Wochen-Checklisten richten sich nach dem Startdatum. Projektaufgaben bleiben erhalten.</p></div>`;
+ return header('Daten') + `<div class="panel data-panel"><h2>Backup</h2><p class="muted">Sichere deine Aufgaben, Routinen und Fortschritte als Datei.</p><button id="export">Backup exportieren</button></div>
+ <div class="panel data-panel"><h2>Wiederherstellen</h2><p class="muted">Importiere eine Backup-Datei. Deine aktuellen App-Daten werden dabei ersetzt.</p><label class="backup-import">Backup importieren<input type="file" id="import" accept=".json,application/json"></label></div>
+ <div class="panel data-panel"><h2>Lokaler Speicher</h2><p class="muted">Deine Daten bleiben auf diesem Gerät. Ein Backup schützt vor Datenverlust.</p><button id="persist">Dauerhaften Speicher aktivieren</button><p id="storage-result" role="status"></p></div>`;
 }
 
 function render() {
