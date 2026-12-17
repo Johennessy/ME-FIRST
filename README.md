@@ -1,11 +1,11 @@
-# MyCoach Life Plan
+# My Coach Liveplan
 
 Persönliches Dashboard für Projekte, Training, Ernährung und Einkauf. Die App läuft ohne Server für Nutzerdaten. Aufgaben und Fortschritte liegen im lokalen Speicher des Browserprofils. Unter **Daten** lassen sie sich als JSON sichern und wieder importieren. Ein Import ersetzt den aktuellen Stand. Der Tagesplan beginnt automatisch mit dem heutigen Tag.
 
 ## Installation
 
 1. Im Repository unter **Settings → Pages** die Quelle **Deploy from a branch** wählen und **main / (root)** speichern.
-2. Die HTTPS-Adresse auf Android in Chrome öffnen und warten, bis die App „Offline verfügbar“ meldet.
+2. Die HTTPS-Adresse auf Android in Chrome öffnen.
 3. Über **App installieren** oder das Chrome-Menü **Zum Startbildschirm hinzufügen → Installieren** wählen.
 4. Ein vorhandenes privates Backup unter **Daten → Backup importieren** öffnen.
 
