@@ -182,9 +182,14 @@ function todayCapacity(){
  const setting=state.routine.dailyCapacity;
  return setting?.date===dayNumber(0)?Math.max(0,setting.count):3;
 }
+function pruneDeletedTasks(projects){
+ const dailyTasks=Object.fromEntries(Object.entries(state.routine.dailyTasks||{}).map(([date,tasks])=>[date,tasks.filter(t=>projects[t.name]?.some(x=>x.id===t.id))]));
+ const ids=new Set(Object.values(projects).flat().map(t=>t.id));
+ return {...state.routine,dailyTasks,taskOrder:(state.routine.taskOrder||[]).filter(id=>ids.has(id)),moves:(state.routine.moves||[]).filter(m=>ids.has(m.id))};
+}
 function dailyTasks(index){
  const today=dayNumber(0);
- const completedFor=n=>(state.routine.dailyTasks[n]||[]).map(t=>{const live=state.projects[t.name]?.find(x=>x.id===t.id);return live?{...live,name:t.name}:t;}).filter(t=>t.done);
+ const completedFor=n=>(state.routine.dailyTasks[n]||[]).map(t=>{const live=state.projects[t.name]?.find(x=>x.id===t.id);return live?{...live,name:t.name}:null;}).filter(t=>t?.done);
  if(index<0)return completedFor(today+index);
  const ranked=rankedTasks();
  let offset=0,result=[];
@@ -592,7 +597,7 @@ document.addEventListener('click', async event => {
     if (!await ask(`Projekt „${name}“ und alle ${state.projects[name].length} Aufgaben löschen?`,'Projekt löschen')) return;
     const projects = {...state.projects};
     delete projects[name];
-    if (save({...state, projects})) go('home');
+    if (save({...state, projects,routine:pruneDeletedTasks(projects)})) go('home');
   } else if (button.dataset.deleteGrocery !== undefined) {
     const index=Number(button.dataset.deleteGrocery);
     if(!await ask('Diesen Einkauf entfernen?','Einkauf löschen'))return;
@@ -616,7 +621,7 @@ document.addEventListener('click', async event => {
   } else if (button.dataset.delete !== undefined && await ask('Diese Aufgabe entfernen?','Aufgabe löschen')) {
     const name = page.slice(8);
     const projects = {...state.projects, [name]: state.projects[name].filter(task => task.id !== button.dataset.delete)};
-    if (save({...state, projects})) render();
+    if (save({...state, projects,routine:pruneDeletedTasks(projects)})) render();
   } else if (button.id === 'export') exportBackup();
   else if (button.id === 'persist') void requestPersistence();
 });
