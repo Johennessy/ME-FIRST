@@ -214,14 +214,16 @@ function dailySessions(index){
 function editDailySport(id){
  const n=dayNumber(day),session=dailySessions(day).find(s=>s.id===id);
  const dialog=document.querySelector('#daily-sport-dialog');if(dialog.open)return;
- const select=dialog.querySelector('[data-sport-options]'),input=dialog.querySelector('input');let selected='';
+ const select=dialog.querySelector('[data-sport-options]'),input=dialog.querySelector('input');let selected='',variant=-1;const variants=dialog.querySelector('[data-daily-variants]');
+ const showVariants=()=>{const sport=state.routine.activities.find(s=>s.id===selected);const plans=sport?(state.routine.variants[sport.id]||sport.plans):[];variant=plans.length?0:-1;variants.hidden=!plans.length||!!session;variants.innerHTML='<small>Trainingsvariation auswählen</small>'+plans.map((p,i)=>'<button type="button" data-variant-choice="'+i+'" aria-pressed="'+(i===variant)+'">'+escapeHtml(p[0])+'</button>').join('');};
+ variants.onclick=e=>{const b=e.target.closest('[data-variant-choice]');if(!b)return;variant=Number(b.dataset.variantChoice);variants.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));};showVariants();
  dialog.querySelector('h2').textContent=session?'Training entfernen':'Training hinzufügen';
- select.innerHTML=state.routine.activities.map(s=>'<button type="button" data-choice="'+escapeHtml(s.id)+'" aria-pressed="false">'+escapeHtml(s.name)+'</button>').join('');select.onclick=e=>{const b=e.target.closest('[data-choice]');if(!b)return;selected=b.dataset.choice;input.value='';select.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));};input.oninput=()=>{selected='';select.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed','false'));};
+ select.innerHTML=state.routine.activities.map(s=>'<button type="button" data-choice="'+escapeHtml(s.id)+'" aria-pressed="false">'+escapeHtml(s.name)+'</button>').join('');select.onclick=e=>{const b=e.target.closest('[data-choice]');if(!b)return;selected=b.dataset.choice;input.value='';select.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));showVariants();};input.oninput=()=>{selected='';select.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed','false'));showVariants();};
  select.hidden=!!session;dialog.querySelector('[data-custom-sport]').hidden=!!session;input.value='';dialog.querySelector('[data-session-name]').textContent=session?session.sport.name:'';
  dialog.querySelector('[value=delete]').hidden=!session;dialog.querySelector('[value=save]').hidden=!!session;dialog.returnValue='';
  dialog.addEventListener('close',()=>{const dailySport={...state.routine.dailySport};const old=dailySport[n]||{};let extra=[...(old.extra||[])],removed=[...(old.removed||[])];
  if(dialog.returnValue==='delete'&&session){extra=extra.filter(s=>s.id!==id);removed.push(id);}
- else if(dialog.returnValue==='save'&&!session){const sport=state.routine.activities.find(s=>s.id===selected)||{id:'custom',name:input.value.trim()};if(!sport.name)return;extra.push({id:'r'+n+'-extra-'+crypto.randomUUID(),sport:{id:sport.id,name:sport.name},plan:['',''],n});}
+ else if(dialog.returnValue==='save'&&!session){const sport=state.routine.activities.find(s=>s.id===selected)||{id:'custom',name:input.value.trim()};if(!sport.name)return;extra.push({id:'r'+n+'-extra-'+crypto.randomUUID(),sport:{id:sport.id,name:sport.name},plan:(state.routine.variants[sport.id]||sport.plans||[])[variant]||['',''],n});}
  else return;dailySport[n]={extra,removed};if(save({...state,routine:{...state.routine,dailySport}}))render();
  },{once:true});dialog.showModal();
 }
