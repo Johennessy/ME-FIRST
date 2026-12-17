@@ -157,7 +157,7 @@ function scheduled(index) {
  return {id:'r'+n+'-'+pick.id+'-'+variant, sport:pick, plan:plans[variant]||['',''], n};
 }
 function routinePage(){
- return header('Routine')+'<h2>Training</h2>'+state.routine.activities.map(s=>'<div class="panel routine-sport" data-activity-title="'+escapeHtml(s.id)+'"><div class="row"><h2>'+escapeHtml(s.name)+'</h2><button class="rating-button level-'+state.routine.priorities[s.id]+'" data-sport="'+s.id+'">'+levelNames[state.routine.priorities[s.id]]+' ⌄</button></div>'+(state.routine.variants[s.id]||s.plans).map((p,i)=>'<details data-variant="'+s.id+':'+i+'"><summary>'+escapeHtml(p[0])+'</summary>'+(p[1]?'<p class="program">'+escapeHtml(p[1])+'</p>':'')+'</details>').join('')+((state.routine.variants[s.id]||s.plans).length<5?'<button class="variant-add" data-add-variant="'+s.id+'" aria-label="Variation hinzufügen">＋</button>':'')+'</div>').join('')+'<button class="variant-add" data-add-activity aria-label="Sportart hinzufügen">＋</button><h2>Ernährung</h2><p class="muted">Deine Mahlzeiten-Kombinationen wechseln im Tagesplan.</p>'+state.routine.meals.map((m,i)=>'<div class="panel meal-card">'+m.map(escapeHtml).join(' · ')+'<button class="meal-remove" data-remove-meal="'+i+'" aria-label="Entfernen">×</button></div>').join('')+'<form class="panel" data-form="meal"><label>Frühstück<input name="name" required></label><label>Mittagessen<input name="lunch" required></label><label>Abendessen<input name="dinner" required></label><button>Menü hinzufügen</button></form>';
+ return header('Routine')+'<h2>Training</h2>'+state.routine.activities.map(s=>'<div class="panel routine-sport" data-activity-title="'+escapeHtml(s.id)+'"><div class="row"><h2>'+escapeHtml(s.name)+'</h2><button class="rating-button level-'+state.routine.priorities[s.id]+'" data-sport="'+s.id+'">'+levelNames[state.routine.priorities[s.id]]+' ⌄</button></div>'+(state.routine.variants[s.id]||s.plans).map((p,i)=>'<details data-variant="'+s.id+':'+i+'"><summary>'+escapeHtml(p[0])+'</summary>'+(p[1]?'<p class="program">'+escapeHtml(p[1])+'</p>':'')+'</details>').join('')+((state.routine.variants[s.id]||s.plans).length<5?'<button class="variant-add" data-add-variant="'+s.id+'" aria-label="Variation hinzufügen">＋</button>':'')+'</div>').join('')+'<button class="variant-add" data-add-activity aria-label="Sportart hinzufügen">＋</button><h2>Ernährung</h2><p class="muted">Deine Mahlzeiten-Kombinationen wechseln im Tagesplan.</p>'+state.routine.meals.map((m,i)=>'<div class="panel meal-card" data-meal-block="'+i+'">'+m.map(escapeHtml).join(' · ')+'</div>').join('')+'<button class="variant-add" data-add-menu aria-label="Menü hinzufügen">＋</button>';
 }
 function checklistItem(id, title) {
   return `<label><input type="checkbox" data-check="${escapeHtml(id)}" ${state.checks[checkKey(id)] ? 'checked' : ''}><span>${escapeHtml(title)}</span></label>`;
@@ -212,8 +212,9 @@ function dailySessions(index){
  const n=dayNumber(index),s=scheduled(index),custom=state.routine.dailySport?.[n]||{};
  return [...(s.sport.id!=='none'&&!custom.removed?.includes(s.id)?[s]:[]),...(custom.extra||[])];
 }
-function editDailySport(id){
+async function editDailySport(id){
  const n=dayNumber(day),session=dailySessions(day).find(s=>s.id===id);
+ if(session){if(!await ask(session.sport.name+' aus diesem Tagesplan löschen?','Training löschen'))return;const dailySport={...state.routine.dailySport},old=dailySport[n]||{};dailySport[n]={extra:(old.extra||[]).filter(s=>s.id!==id),removed:[...(old.removed||[]),id]};if(save({...state,routine:{...state.routine,dailySport}}))render();return;}
  const dialog=document.querySelector('#daily-sport-dialog');if(dialog.open)return;
  const select=dialog.querySelector('[data-sport-options]'),input=dialog.querySelector('input');let selected='',variant=-1;const variants=dialog.querySelector('[data-daily-variants]');
  const showVariants=()=>{const sport=state.routine.activities.find(s=>s.id===selected);const plans=sport?(state.routine.variants[sport.id]||sport.plans):[];variant=plans.length?0:-1;variants.hidden=!plans.length||!!session;variants.innerHTML='<small>Trainingsvariation auswählen</small>'+plans.map((p,i)=>'<button type="button" data-variant-choice="'+i+'" aria-pressed="'+(i===variant)+'">'+escapeHtml(p[0])+'</button>').join('');};
@@ -555,6 +556,7 @@ function ask(message, title='Bitte bestätigen') {
   const dialog=document.querySelector('#confirm-dialog');
   dialog.querySelector('h2').textContent=title;
   dialog.querySelector('p').textContent=message;
+  if(dialog.open)return Promise.resolve(false);
   dialog.returnValue='';
   return new Promise(resolve=>{dialog.addEventListener('close',()=>resolve(dialog.returnValue==='save'),{once:true});dialog.showModal();});
 }
@@ -724,3 +726,12 @@ app.addEventListener('contextmenu',e=>{const row=e.target.closest('[data-seconda
 app.addEventListener('click',e=>{const b=e.target.closest('[data-secondary-delete]');if(b){saveSecondary(secondaryTasks(day).filter(t=>t.id!==b.dataset.secondaryDelete));}else if(!e.target.closest('[data-secondary-row]'))revealSecondary(null);});
 
  document.querySelectorAll('dialog').forEach(dialog=>dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close('cancel');}));
+
+let menuHold,menuStart;
+function cancelMenuHold(){clearTimeout(menuHold);menuStart=null;}
+async function removeMenu(index){const menu=state.routine.meals[index];if(!menu)return;if(await ask('Diesen Essensplan löschen?','Essensplan löschen')&&save({...state,routine:{...state.routine,meals:state.routine.meals.filter((_,i)=>i!==index)}}))render();}
+app.addEventListener('pointerdown',e=>{cancelMenuHold();const row=e.target.closest('[data-meal-block]');if(!row||e.button!==0)return;menuStart=[e.clientX,e.clientY];menuHold=setTimeout(()=>{cancelMenuHold();removeMenu(Number(row.dataset.mealBlock));},550);});
+app.addEventListener('pointermove',e=>{if(menuStart&&Math.hypot(e.clientX-menuStart[0],e.clientY-menuStart[1])>10)cancelMenuHold();});
+window.addEventListener('pointerup',cancelMenuHold);window.addEventListener('pointercancel',cancelMenuHold);
+app.addEventListener('contextmenu',e=>{const row=e.target.closest('[data-meal-block]');if(row){e.preventDefault();cancelMenuHold();removeMenu(Number(row.dataset.mealBlock));}});
+app.addEventListener('click',e=>{if(!e.target.closest('[data-add-menu]'))return;const d=document.querySelector('#menu-dialog');if(d.open)return;d.querySelector('form').reset();d.returnValue='';d.addEventListener('close',()=>{if(d.returnValue!=='save')return;const menu=[...d.querySelectorAll('input')].map(i=>i.value.trim());if(menu.every(Boolean)&&save({...state,routine:{...state.routine,meals:[...state.routine.meals,menu]}}))render();},{once:true});d.showModal();});
