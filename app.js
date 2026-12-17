@@ -28,6 +28,7 @@ function normalizeRoutine(value, plan) {
  base.history=isObject(value?.history)?Object.fromEntries(Object.entries(value.history).filter(([k,v])=>/^\d+$/.test(k)&&isObject(v)&&typeof v.sport?.id==='string'&&typeof v.sport?.name==='string'&&isTextList(v.plan)&&v.plan.length===2&&typeof v.id==='string'&&Number(k)===v.n)):{};
  base.dailyTasks=isObject(value?.dailyTasks)?Object.fromEntries(Object.entries(value.dailyTasks).filter(([k,v])=>/^\d+$/.test(k)&&Array.isArray(v)&&v.every(t=>isObject(t)&&typeof t.id==='string'&&typeof t.name==='string'&&typeof t.t==='string'))):{};
  base.moves=Array.isArray(value?.moves)?value.moves.filter(m=>isObject(m)&&typeof m.id==='string'&&Number.isInteger(m.target)&&Number.isInteger(m.origin)):[];
+ if(Number.isInteger(value?.dailyCapacity?.date)&&Number.isInteger(value?.dailyCapacity?.count)&&value.dailyCapacity.count>=0)base.dailyCapacity=value.dailyCapacity;
  return base;
 }
 function emptyState() {
@@ -167,33 +168,30 @@ const header = title => `<div class="row"><h1>${escapeHtml(title)}</h1><button c
 
 
 function dayNumber(index){const d=new Date();d.setDate(d.getDate()+index);return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);}
+function todayCapacity(){
+ const setting=state.routine.dailyCapacity;
+ return setting?.date===dayNumber(0)?Math.max(0,setting.count):3;
+}
 function dailyTasks(index){
  const today=dayNumber(0);
  const completedFor=n=>(state.routine.dailyTasks[n]||[]).map(t=>{const live=state.projects[t.name]?.find(x=>x.id===t.id);return live?{...live,name:t.name}:t;}).filter(t=>t.done);
  if(index<0)return completedFor(today+index);
  const ranked=rankedTasks();
- const moves=(state.routine.moves||[]).filter(m=>m.target>=today&&ranked.some(t=>t.id===m.id));
- const pinned=new Set(moves.map(m=>m.id));
- let pool=ranked.filter(t=>!pinned.has(t.id)), carry=[], result=[];
+ let offset=0,result=[];
  for(let i=0;i<=index;i++){
-  const n=today+i, completed=completedFor(n);
-  const incoming=[...carry,...moves.filter(m=>m.target===n).map(m=>ranked.find(t=>t.id===m.id))];
-  const completedExtra=i===0?completed.filter(t=>(state.routine.moves||[]).some(m=>m.id===t.id&&m.target===n)).length:0;
-  const capacity=Math.max(0,3-completed.length+completedExtra);
-  const chosen=i===0?incoming:incoming.slice(0,capacity);
-  carry=incoming.slice(chosen.length);
-  const count=i===0?capacity:Math.max(0,capacity-chosen.length);
-  result=[...completed,...chosen,...pool.splice(0,count)];
+  const completed=completedFor(today+i);
+  const count=Math.max(0,(i===0?todayCapacity():3)-completed.length);
+  result=[...completed,...ranked.slice(offset,offset+count)];
+  offset+=count;
  }
  return result;
 }
 function moveDaily(id,delta){
- const origin=dayNumber(day),target=origin+delta;
- if(target<dayNumber(0))return;
- const task=dailyTasks(day).find(t=>t.id===id&&!t.done);if(!task)return;
- const moves=(state.routine.moves||[]).filter(m=>m.id!==id&&m.target>=dayNumber(0));
- moves.push({id,origin,target});
- if(save({...state,routine:{...state.routine,moves}}))render();
+ const open=dailyTasks(day).filter(t=>!t.done);
+ const valid=day===0&&delta===1&&open.at(-1)?.id===id||day===1&&delta===-1&&open[0]?.id===id;
+ if(!valid)return;
+ const count=Math.max(0,todayCapacity()-delta);
+ if(save({...state,routine:{...state.routine,moves:[],dailyCapacity:{date:dayNumber(0),count}}}))render();
 }
 function ensureDaily(){
  if(page!=='today'||day<0)return;
@@ -239,7 +237,7 @@ function topTasks() {
   const offset=day;
   const top=dailyTasks(offset);
   const matrix='<details><summary>Prioritätenliste anzeigen</summary><table class="matrix"><thead><tr><th>P / D</th><th>Niedrig</th><th>Mittel</th><th>Hoch</th></tr></thead><tbody>'+[3,2,1].map(p=>'<tr><th>'+levelNames[p]+'</th>'+[1,2,3].map(d=>'<td>'+ranked.filter(t=>t.priority===p&&t.urgency===d).length+'</td>').join('')+'</tr>').join('')+'</tbody></table><small>Priorität × Dringlichkeit · Anzahl offener Aufgaben</small></details>';
-  return '<div class="panel"><h2>Tagesaufgaben · '+top.length+'</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}" ${t.done?'checked':''} ${state.projects[t.name]?.some(x=>x.id===t.id)?'':'disabled'}><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label>${!t.done&&day>=0?`<div class="day-move"><button data-move-id="${escapeHtml(t.id)}" data-move-delta="-1" ${day===0?'disabled':''} aria-label="Einen Tag früher">←</button><button data-move-id="${escapeHtml(t.id)}" data-move-delta="1" aria-label="Einen Tag später">→</button></div>`:''}</div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
+  return '<div class="panel"><h2>Tagesaufgaben · '+top.length+'</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}" ${t.done?'checked':''} ${state.projects[t.name]?.some(x=>x.id===t.id)?'':'disabled'}><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label>${!t.done&&((day===0&&top.filter(x=>!x.done).at(-1)?.id===t.id)||(day===1&&top.find(x=>!x.done)?.id===t.id))?`<div class="day-move"><button data-move-id="${escapeHtml(t.id)}" data-move-delta="${day===0?1:-1}" aria-label="${day===0?'Auf morgen verschieben':'Auf heute vorziehen'}">${day===0?'→':'←'}</button></div>`:''}</div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
 }
 function week() {
   const selection = Array.from({length:21},(_,i)=>windowStart+i-7).map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${index === 0 ? 'Heute' : date(index)}</button>`).join('');
