@@ -167,7 +167,12 @@ function tile(destination, title, done, total, primary = false) {
     <progress value="${done}" max="${total || 1}"></progress></button>`;
 }
 
-const header = title => `<div class="row"><h1>${escapeHtml(title)}</h1><button class="home-back" data-go="home">Home</button></div>`;
+function applyTheme(dark){document.documentElement.dataset.theme=dark?'dark':'light';document.querySelector('meta[name="theme-color"]').content=dark?'#111b29':'#edf6ff';document.querySelectorAll('[data-theme-toggle]').forEach(b=>{b.textContent=dark?'☀':'☾';b.setAttribute('aria-pressed',String(dark));b.setAttribute('aria-label',dark?'Hellen Modus aktivieren':'Dark Mode aktivieren');});}
+const themeButton=()=>'<button type="button" class="theme-toggle" data-theme-toggle aria-label="Darstellung wechseln" aria-pressed="'+(document.documentElement.dataset.theme==='dark')+'">'+(document.documentElement.dataset.theme==='dark'?'☀':'☾')+'</button>';
+try{applyTheme(localStorage.getItem('my-coach-theme')==='dark');}catch{applyTheme(false);}
+document.addEventListener('click',e=>{if(!e.target.closest('[data-theme-toggle]'))return;const dark=document.documentElement.dataset.theme!=='dark';applyTheme(dark);try{localStorage.setItem('my-coach-theme',dark?'dark':'light');}catch{}});
+
+const header = title => `<div class="row"><h1>${escapeHtml(title)}</h1><div class="header-actions">${themeButton()}<button class="home-back" data-go="home">Home</button></div></div>`;
 
 
 function dayNumber(index){const d=new Date();d.setDate(d.getDate()+index);return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);}
@@ -236,7 +241,7 @@ function home() {
   const foodDone = completed(nutrition);
   const total = training.length + nutrition.length;
   const daily=dayProgress(0);
-  return `<h1>My Coach</h1>
+  return `<div class="row"><h1>My Coach</h1>${themeButton()}</div>
     <div class="panel" data-go="today" role="button" tabindex="0" style="cursor:pointer"><small>${date(0)}</small>
       <h2>${Math.round(daily.done / Math.max(1,daily.total) * 100)} %</h2>
       <progress value="${daily.done}" max="${daily.total||1}"></progress>
