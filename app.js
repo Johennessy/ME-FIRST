@@ -158,8 +158,10 @@ function ratings(task,name) {
   return '<div class="ratings">'+['priority','urgency'].map(k=>`<label class="rating-label">${k==='priority'?'Priorität':'Dringlichkeit'}<select data-rating="${k}" data-project="${escapeHtml(name)}" data-id="${escapeHtml(task.id)}" aria-label="${k==='priority'?'Priorität':'Dringlichkeit'}"><option value="1" ${level(task[k])===1?'selected':''}>Niedrig</option><option value="2" ${level(task[k])===2?'selected':''}>Mittel</option><option value="3" ${level(task[k])===3?'selected':''}>Hoch</option></select></label>`).join('')+'</div>';
 }
 function topTasks() {
-  const top=rankedTasks().slice(0,3);
-  return '<div class="panel"><h2>Top 3 · Eisenhower</h2><p class="muted">Offene Aufgaben aus allen Projekten</p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}"><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Alle Projektaufgaben erledigt.</p>')+'</div>';
+  const ranked=rankedTasks();
+  const top=ranked.slice(0,3);
+  const matrix='<details><summary>Eisenhower-Matrix anzeigen</summary><table class="matrix"><thead><tr><th>P / D</th><th>Niedrig</th><th>Mittel</th><th>Hoch</th></tr></thead><tbody>'+[3,2,1].map(p=>'<tr><th>'+levelNames[p]+'</th>'+[1,2,3].map(d=>'<td>'+ranked.filter(t=>t.priority===p&&t.urgency===d).length+'</td>').join('')+'</tr>').join('')+'</tbody></table><small>Priorität × Dringlichkeit · Anzahl offener Aufgaben</small></details>';
+  return '<div class="panel"><h2>Top 3 · Eisenhower</h2><p class="muted">Offene Aufgaben aus allen Projekten</p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}"><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Alle Projektaufgaben erledigt.</p>')+matrix+'</div>';
 }
 function week() {
   const selection = weekdays.map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${['Mo','Di','Mi','Do','Fr','Sa','So'][index]}</button>`).join('');
