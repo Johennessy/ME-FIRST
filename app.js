@@ -115,7 +115,7 @@ function home() {
     ${tile('food', 'Ernährung', foodDone, nutrition.length, true)}</div>
     <h2>Projektarbeit</h2>
     <div class="grid">${Object.entries(state.projects).map(([name, tasks]) =>
-      tile('project:' + name, name, tasks.filter(task => task.done).length, tasks.length)).join('')}</div>
+      `<div style="display:grid;gap:4px;min-width:0">${tile('project:' + name, name, tasks.filter(task => task.done).length, tasks.length)}<button class="del" data-delete-project="${escapeHtml(name)}" aria-label="${escapeHtml(name)} löschen">Projekt löschen</button></div>`).join('')}</div>
     <form class="add" data-form="project"><input name="name" type="text" aria-label="Neues Projekt" placeholder="Neues Projekt" required><button>Hinzufügen</button></form>
     ${Object.keys(state.projects).length ? '' : '<p><button data-go="settings">Vorhandenes Backup importieren</button></p>'}`;
 }
@@ -190,7 +190,14 @@ document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
   if (button.dataset.go) go(button.dataset.go);
-  else if (button.dataset.day !== undefined) {
+  else if (button.dataset.deleteProject !== undefined) {
+    const name = button.dataset.deleteProject;
+    if (!Object.hasOwn(state.projects, name)) return;
+    if (!confirm(`Projekt „${name}“ und alle ${state.projects[name].length} Aufgaben löschen?`)) return;
+    const projects = {...state.projects};
+    delete projects[name];
+    if (save({...state, projects})) go('home');
+  } else if (button.dataset.day !== undefined) {
     day = Number(button.dataset.day);
     render();
   } else if (button.dataset.delete !== undefined && confirm('Aufgabe löschen?')) {
