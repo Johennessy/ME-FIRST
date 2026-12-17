@@ -198,7 +198,7 @@ function topTasks() {
   return '<div class="panel"><h2>Top 3 · Prioritäten</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}"><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
 }
 function week() {
-  const selection = weekdays.map(i=>windowStart+i).map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${index === 0 ? 'Heute' : date(index)}</button>`).join('');
+  const selection = Array.from({length:21},(_,i)=>windowStart+i-7).map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${index === 0 ? 'Heute' : date(index)}</button>`).join('');
   const slot = ((todayIndex()+day)%7+7)%7;
   const session=scheduled(day);
   const program={title:session.plan[0],text:session.plan[1]||'Video deiner Wahl'};
@@ -206,7 +206,7 @@ function week() {
   const menus=state.routine.meals;
   const meals = (menus.length?menus[((session.n%menus.length)+menus.length)%menus.length]:[]).map((meal, index) =>
     `<p><small>${['Frühstück', 'Mittagessen', 'Abendessen'][index] ?? 'Weitere Mahlzeit'}</small><br>${escapeHtml(meal)}</p>`).join('');
-  return header({today: 'Tagesplan', training: 'Training', food: 'Ernährung'}[page]) + `<div class="timeline-controls"><button data-shift="-7" aria-label="Vorherige Woche">‹</button><button data-shift="0">Heute</button><button data-shift="7" aria-label="Nächste Woche">›</button></div><div class="week" data-swipe-week>${selection}</div><p class="muted">${date(day)}</p>`
+  return header({today: 'Tagesplan', training: 'Training', food: 'Ernährung'}[page]) + `<div class="timeline-viewport" data-swipe-week><div class="timeline-track">${selection}</div></div><p class="muted">${date(day)}</p>`
     + (page === 'today' ? topTasks() : '')
     + (page === 'food' ? '' : `<div class="panel"><h2>Training</h2>${training || '<p>Für diesen Tag ist kein Training hinterlegt.</p>'}
       ${program ? `<details><summary>${escapeHtml(program.title)}</summary><p class="program">${escapeHtml(program.text)}</p></details>` : ''}</div>`)
@@ -283,10 +283,33 @@ app.addEventListener('pointermove',e=>{if(variantTarget&&Math.hypot(e.clientX-va
 window.addEventListener('pointerup',cancelVariant);window.addEventListener('pointercancel',cancelVariant);
 app.addEventListener('contextmenu',e=>{const el=e.target.closest('[data-variant]');if(el){e.preventDefault();cancelVariant();variantSuppress=true;editVariant(el);}});
 app.addEventListener('click',e=>{if(variantSuppress&&e.target.closest('[data-variant]')){e.preventDefault();e.stopPropagation();variantSuppress=false;}},true);
-let swipe=null;
-app.addEventListener('pointerdown',e=>{if(e.target.closest('[data-swipe-week]'))swipe={x:e.clientX,y:e.clientY,id:e.pointerId};});
-app.addEventListener('pointercancel',()=>swipe=null);
-app.addEventListener('pointerup',e=>{if(!swipe||swipe.id!==e.pointerId)return;const dx=e.clientX-swipe.x,dy=e.clientY-swipe.y;swipe=null;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.3){windowStart+=dx>0?-7:7;day=windowStart;render();}});
+let swipe=null, suppressDayClick=false;
+app.addEventListener('pointerdown',e=>{
+ const viewport=e.target.closest('[data-swipe-week]');if(!viewport||e.button!==0)return;
+ suppressDayClick=false;
+ swipe={x:e.clientX,y:e.clientY,id:e.pointerId,viewport,track:viewport.querySelector('.timeline-track'),width:viewport.clientWidth,drag:false,dx:0};
+});
+app.addEventListener('pointermove',e=>{
+ if(!swipe||swipe.id!==e.pointerId)return;
+ const dx=e.clientX-swipe.x,dy=e.clientY-swipe.y;
+ if(!swipe.drag&&Math.abs(dx)>8&&Math.abs(dx)>Math.abs(dy)){swipe.drag=true;swipe.viewport.setPointerCapture(e.pointerId);}
+ if(!swipe.drag)return;
+ swipe.dx=Math.max(-swipe.width,Math.min(swipe.width,dx));
+ swipe.track.style.transition='none';
+ swipe.track.style.transform='translateX(calc(-33.333333% + '+swipe.dx+'px))';
+});
+function finishSwipe(e,cancel=false){
+ if(!swipe||swipe.id!==e.pointerId)return;
+ const s=swipe;swipe=null;if(!s.drag)return;
+ suppressDayClick=true;
+ const shift=cancel?0:Math.round(-s.dx/(s.width/7));
+ s.track.style.transition='transform 180ms ease-out';
+ s.track.style.transform='translateX(calc(-33.333333% - '+(shift*s.width/7)+'px))';
+ setTimeout(()=>{if(!s.viewport.isConnected)return;windowStart+=shift;if(day<windowStart||day>windowStart+6)day=windowStart;render();},190);
+}
+app.addEventListener('pointerup',e=>finishSwipe(e));
+app.addEventListener('pointercancel',e=>finishSwipe(e,true));
+app.addEventListener('click',e=>{if(suppressDayClick&&e.target.closest('[data-swipe-week]')){e.preventDefault();e.stopImmediatePropagation();suppressDayClick=false;}},true);
 let renameTimer, renameTarget, renameX, renameY, suppressRename;
 function renameTask(el) {
   const name=el.dataset.project, id=el.dataset.rename;
