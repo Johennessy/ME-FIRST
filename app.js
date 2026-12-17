@@ -32,6 +32,7 @@ function normalizeRoutine(value, plan) {
  base.dailySport=isObject(value?.dailySport)?value.dailySport:{};
  if(!value?.yogaRestored&&!base.activities.some(s=>s.id==='yoga'||s.name.toLowerCase()==='yoga')){base.activities.push({id:'yoga',name:'Yoga',plans:[]});base.priorities.yoga=2;}
  base.yogaRestored=true;
+ base.taskOrder=isTextList(value?.taskOrder)?value.taskOrder:[];
  return base;
 }
 function emptyState() {
@@ -259,18 +260,34 @@ function home() {
 
 const levelNames = ['','Niedrig','Mittel','Hoch'];
 function rankedTasks() {
+  const order=new Map((state.routine.taskOrder||[]).map((id,i)=>[id,i]));
   return Object.entries(state.projects).flatMap(([name,tasks])=>tasks.filter(t=>!t.done).map(t=>({...t,name})))
-    .sort((a,b)=>(b.priority*b.urgency-a.priority*a.urgency)||(b.priority-a.priority)||(b.urgency-a.urgency));
+    .sort((a,b)=>(b.priority*b.urgency-a.priority*a.urgency)||(b.priority-a.priority)||(b.urgency-a.urgency)||((order.get(a.id)??Infinity)-(order.get(b.id)??Infinity)));
 }
 function ratings(task,name) {
   return '<div class="ratings">'+['priority','urgency'].map(k=>`<div class="rating-label">${k==='priority'?'Priorität':'Dringlichkeit'}<button type="button" class="rating-button level-${level(task[k])}" data-rate="${k}" data-project="${escapeHtml(name)}" data-id="${escapeHtml(task.id)}">${levelNames[level(task[k])]} <span aria-hidden="true">⌄</span></button></div>`).join('')+'</div>';
 }
+function sameRank(a,b){return !!a&&!!b&&!a.done&&!b.done&&a.priority===b.priority&&a.urgency===b.urgency;}
+function reorderDaily(id,delta){
+ if(day<0)return;
+ const list=dailyTasks(day),i=list.findIndex(t=>t.id===id),a=list[i],b=list[i+delta];
+ if(!sameRank(a,b))return;
+ const order=rankedTasks().map(t=>t.id),x=order.indexOf(a.id),y=order.indexOf(b.id);
+ if(x<0||y<0)return;[order[x],order[y]]=[order[y],order[x]];
+ if(save({...state,routine:{...state.routine,taskOrder:order}}))render();
+}
+function reorderButtons(top,i){
+ if(day<0)return '';
+ const t=top[i],buttons=[-1,1].filter(d=>sameRank(t,top[i+d])).map(d=>'<button data-order-id="'+escapeHtml(t.id)+'" data-order-delta="'+d+'" aria-label="'+(d<0?'Nach oben':'Nach unten')+'">'+(d<0?'↑':'↓')+'</button>').join('');
+ return buttons?'<div class="day-order">'+buttons+'</div>':'';
+}
+app.addEventListener('click',e=>{const b=e.target.closest('[data-order-id]');if(b)reorderDaily(b.dataset.orderId,Number(b.dataset.orderDelta));});
 function topTasks() {
   const ranked=rankedTasks();
   const offset=day;
   const top=dailyTasks(offset);
   const matrix='<details><summary>Prioritätenliste anzeigen</summary><table class="matrix"><thead><tr><th>P / D</th><th>Niedrig</th><th>Mittel</th><th>Hoch</th></tr></thead><tbody>'+[3,2,1].map(p=>'<tr><th>'+levelNames[p]+'</th>'+[1,2,3].map(d=>'<td>'+ranked.filter(t=>t.priority===p&&t.urgency===d).length+'</td>').join('')+'</tr>').join('')+'</tbody></table><small>Priorität × Dringlichkeit · Anzahl offener Aufgaben</small></details>';
-  return '<div class="panel"><h2>Tagesaufgaben · '+top.length+'</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}" ${t.done?'checked':''} ${state.projects[t.name]?.some(x=>x.id===t.id)?'':'disabled'}><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label>${!t.done&&((day===0&&top.filter(x=>!x.done).at(-1)?.id===t.id)||(day===1&&top.find(x=>!x.done)?.id===t.id))?`<div class="day-move"><button data-move-id="${escapeHtml(t.id)}" data-move-delta="${day===0?1:-1}" aria-label="${day===0?'Auf morgen verschieben':'Auf heute vorziehen'}">${day===0?'→':'←'}</button></div>`:''}</div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
+  return '<div class="panel"><h2>Tagesaufgaben · '+top.length+'</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}" ${t.done?'checked':''} ${state.projects[t.name]?.some(x=>x.id===t.id)?'':'disabled'}><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label>${reorderButtons(top,i)}${!t.done&&((day===0&&top.filter(x=>!x.done).at(-1)?.id===t.id)||(day===1&&top.find(x=>!x.done)?.id===t.id))?`<div class="day-move"><button data-move-id="${escapeHtml(t.id)}" data-move-delta="${day===0?1:-1}" aria-label="${day===0?'Auf morgen verschieben':'Auf heute vorziehen'}">${day===0?'→':'←'}</button></div>`:''}</div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
 }
 function week() {
   const selection = Array.from({length:21},(_,i)=>windowStart+i-7).map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${index === 0 ? 'Heute' : date(index)}</button>`).join('');
