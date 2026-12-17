@@ -179,8 +179,8 @@ function dailyTasks(index){
  for(let i=0;i<=index;i++){
   const n=today+i, completed=completedFor(n);
   const incoming=moves.filter(m=>m.target===n).map(m=>ranked.find(t=>t.id===m.id));
-  const extra=incoming.length;
-  const count=Math.max(0,3-completed.length);
+  const completedExtra=completed.filter(t=>(state.routine.moves||[]).some(m=>m.id===t.id&&m.target===n)).length;
+  const count=Math.max(0,3-completed.length+completedExtra);
   result=[...completed,...incoming,...pool.slice(offset,offset+count)];
   offset+=count;
  }
