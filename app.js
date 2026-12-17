@@ -138,7 +138,7 @@ function home() {
       <h2>${Math.round((trainingDone + foodDone) / total * 100)} %</h2>
       <progress value="${trainingDone + foodDone}" max="${total}"></progress>
       <p>${trainingDone}/${training.length} Trainingseinheiten · ${foodDone}/7 Tage ohne zugesetzten Zucker</p>
-      <button data-go="today">Tagesplan öffnen →</button></div>
+      <div class="day-link"><strong>Tagesplan</strong><span aria-hidden="true">→</span></div></div>
     <h2>Persönliche Prioritäten</h2>
     <div class="grid">${tile('training', 'Training', trainingDone, training.length, true)}
     ${tile('food', 'Ernährung', foodDone, nutrition.length, true)}</div>
@@ -160,8 +160,8 @@ function ratings(task,name) {
 function topTasks() {
   const ranked=rankedTasks();
   const top=ranked.slice(day*3,day*3+3);
-  const matrix='<details><summary>Eisenhower-Matrix anzeigen</summary><table class="matrix"><thead><tr><th>P / D</th><th>Niedrig</th><th>Mittel</th><th>Hoch</th></tr></thead><tbody>'+[3,2,1].map(p=>'<tr><th>'+levelNames[p]+'</th>'+[1,2,3].map(d=>'<td>'+ranked.filter(t=>t.priority===p&&t.urgency===d).length+'</td>').join('')+'</tr>').join('')+'</tbody></table><small>Priorität × Dringlichkeit · Anzahl offener Aufgaben</small></details>';
-  return '<div class="panel"><h2>Top 3 · Eisenhower</h2><p class="muted">Automatisch nach Rang auf die Wochentage verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}"><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
+  const matrix='<details><summary>Prioritätenliste anzeigen</summary><table class="matrix"><thead><tr><th>P / D</th><th>Niedrig</th><th>Mittel</th><th>Hoch</th></tr></thead><tbody>'+[3,2,1].map(p=>'<tr><th>'+levelNames[p]+'</th>'+[1,2,3].map(d=>'<td>'+ranked.filter(t=>t.priority===p&&t.urgency===d).length+'</td>').join('')+'</tr>').join('')+'</tbody></table><small>Priorität × Dringlichkeit · Anzahl offener Aufgaben</small></details>';
+  return '<div class="panel"><h2>Top 3 · Prioritäten</h2><p class="muted">Automatisch nach Rang auf die Wochentage verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}"><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
 }
 function week() {
   const selection = weekdays.map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${['Mo','Di','Mi','Do','Fr','Sa','So'][index]}</button>`).join('');
@@ -235,10 +235,19 @@ function renameTask(el) {
   const name=el.dataset.project, id=el.dataset.rename;
   const task=state.projects[name]?.find(t=>t.id===id);
   if (!task) return;
-  const value=prompt('Aufgabe umbenennen',task.t);
-  if (value===null || !value.trim() || value.trim()===task.t) return;
-  const tasks=state.projects[name].map(t=>t.id===id?{...t,t:value.trim()}:t);
-  if(save({...state,projects:{...state.projects,[name]:tasks}})) render();
+  const dialog=document.querySelector('#rename-dialog');
+  const field=dialog.querySelector('input');
+  if(dialog.open)return;
+  field.value=task.t;
+  dialog.returnValue='';
+  dialog.showModal();
+  field.focus();field.select();
+  dialog.addEventListener('close',()=>{
+    const value=field.value.trim();
+    if(dialog.returnValue!=='save'||!value||value===task.t)return;
+    const tasks=state.projects[name]?.map(t=>t.id===id?{...t,t:value}:t);
+    if(tasks&&save({...state,projects:{...state.projects,[name]:tasks}}))render();
+  },{once:true});
 }
 function cancelRename(){clearTimeout(renameTimer);renameTarget=null;}
 app.addEventListener('pointerdown',e=>{
