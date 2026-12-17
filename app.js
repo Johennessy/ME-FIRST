@@ -32,6 +32,7 @@ function normalizeRoutine(value, plan) {
  base.dailySport=isObject(value?.dailySport)?value.dailySport:{};
  if(!value?.yogaRestored&&!base.activities.some(s=>s.id==='yoga'||s.name.toLowerCase()==='yoga')){base.activities.push({id:'yoga',name:'Yoga',plans:[]});base.priorities.yoga=2;}
  base.yogaRestored=true;
+ base.secondary=isObject(value?.secondary)?value.secondary:{};
  base.taskOrder=isTextList(value?.taskOrder)?value.taskOrder:[];
  return base;
 }
@@ -156,7 +157,7 @@ function scheduled(index) {
  return {id:'r'+n+'-'+pick.id+'-'+variant, sport:pick, plan:plans[variant]||['',''], n};
 }
 function routinePage(){
- return header('Routine')+'<h2>Training</h2>'+state.routine.activities.map(s=>'<div class="panel routine-sport"><div class="row"><h2 data-activity-title="'+escapeHtml(s.id)+'">'+escapeHtml(s.name)+'</h2><button class="rating-button level-'+state.routine.priorities[s.id]+'" data-sport="'+s.id+'">'+levelNames[state.routine.priorities[s.id]]+' ⌄</button></div>'+(state.routine.variants[s.id]||s.plans).map((p,i)=>'<details data-variant="'+s.id+':'+i+'"><summary>'+escapeHtml(p[0])+'</summary>'+(p[1]?'<p class="program">'+escapeHtml(p[1])+'</p>':'')+'</details>').join('')+((state.routine.variants[s.id]||s.plans).length<5?'<button class="variant-add" data-add-variant="'+s.id+'" aria-label="Variation hinzufügen">＋</button>':'')+'</div>').join('')+'<button class="variant-add" data-add-activity aria-label="Sportart hinzufügen">＋</button><h2>Ernährung</h2><p class="muted">Deine Mahlzeiten-Kombinationen wechseln im Tagesplan.</p>'+state.routine.meals.map((m,i)=>'<div class="panel meal-card">'+m.map(escapeHtml).join(' · ')+'<button class="meal-remove" data-remove-meal="'+i+'">Entfernen</button></div>').join('')+'<form class="panel" data-form="meal"><label>Frühstück<input name="name" required></label><label>Mittagessen<input name="lunch" required></label><label>Abendessen<input name="dinner" required></label><button>Menü hinzufügen</button></form>';
+ return header('Routine')+'<h2>Training</h2>'+state.routine.activities.map(s=>'<div class="panel routine-sport"><div class="row"><h2 data-activity-title="'+escapeHtml(s.id)+'">'+escapeHtml(s.name)+'</h2><button class="rating-button level-'+state.routine.priorities[s.id]+'" data-sport="'+s.id+'">'+levelNames[state.routine.priorities[s.id]]+' ⌄</button></div>'+(state.routine.variants[s.id]||s.plans).map((p,i)=>'<details data-variant="'+s.id+':'+i+'"><summary>'+escapeHtml(p[0])+'</summary>'+(p[1]?'<p class="program">'+escapeHtml(p[1])+'</p>':'')+'</details>').join('')+((state.routine.variants[s.id]||s.plans).length<5?'<button class="variant-add" data-add-variant="'+s.id+'" aria-label="Variation hinzufügen">＋</button>':'')+'</div>').join('')+'<button class="variant-add" data-add-activity aria-label="Sportart hinzufügen">＋</button><h2>Ernährung</h2><p class="muted">Deine Mahlzeiten-Kombinationen wechseln im Tagesplan.</p>'+state.routine.meals.map((m,i)=>'<div class="panel meal-card">'+m.map(escapeHtml).join(' · ')+'<button class="meal-remove" data-remove-meal="'+i+'" aria-label="Entfernen">×</button></div>').join('')+'<form class="panel" data-form="meal"><label>Frühstück<input name="name" required></label><label>Mittagessen<input name="lunch" required></label><label>Abendessen<input name="dinner" required></label><button>Menü hinzufügen</button></form>';
 }
 function checklistItem(id, title) {
   return `<label><input type="checkbox" data-check="${escapeHtml(id)}" ${state.checks[checkKey(id)] ? 'checked' : ''}><span>${escapeHtml(title)}</span></label>`;
@@ -234,7 +235,8 @@ app.addEventListener('pointermove',e=>{if(sportTarget&&Math.hypot(e.clientX-spor
 window.addEventListener('pointerup',cancelSportHold);window.addEventListener('pointercancel',cancelSportHold);
 app.addEventListener('contextmenu',e=>{const el=e.target.closest('[data-daily-sport]');if(el){e.preventDefault();cancelSportHold();editDailySport(el.dataset.dailySport);}});
 app.addEventListener('click',e=>{if(e.target.closest('[data-add-daily-sport]'))editDailySport(null);});
-function dayProgress(index){const n=dayNumber(index),session=scheduled(index),tasks=dailyTasks(index);const menus=state.routine.meals;const meals=menus.length?menus[((n%menus.length)+menus.length)%menus.length]:[];const d=new Date();d.setDate(d.getDate()+index);const slot=((todayIndex()+index)%7+7)%7;const ids=meals.map((_,i)=>'routine:meal-'+n+'-'+i);ids.push(monday(d)+':s'+slot);ids.push(...dailySessions(index).map(s=>'routine:'+s.id));const done=tasks.filter(t=>t.done).length+ids.filter(id=>state.checks[id]).length;return {done,total:tasks.length+ids.length};}
+function secondaryTasks(index){const a=state.routine.secondary?.[dayNumber(index)];return Array.isArray(a)?a:[];}
+function dayProgress(index){const n=dayNumber(index),session=scheduled(index),tasks=dailyTasks(index);const menus=state.routine.meals;const meals=menus.length?menus[((n%menus.length)+menus.length)%menus.length]:[];const d=new Date();d.setDate(d.getDate()+index);const slot=((todayIndex()+index)%7+7)%7;const ids=meals.map((_,i)=>'routine:meal-'+n+'-'+i);ids.push(monday(d)+':s'+slot);ids.push(...dailySessions(index).map(s=>'routine:'+s.id));const secondary=secondaryTasks(index);const done=tasks.filter(t=>t.done).length+ids.filter(id=>state.checks[id]).length+secondary.filter(t=>t.done).length;return {done,total:tasks.length+ids.length+secondary.length};}
 function progressPanel(index){const p=dayProgress(index);return `<div class="panel daily-progress"><small>${date(index)}</small><h2>${Math.round(p.done/Math.max(1,p.total)*100)} %</h2><progress value="${p.done}" max="${p.total||1}"></progress><p>${p.done}/${p.total} Tagespunkte erledigt</p></div>`;}
 function home() {
   const training = weekdays.flatMap(index=>dailySessions(index)).map(s=>s.id);
@@ -310,7 +312,7 @@ function topTasks() {
   const offset=day;
   const top=dailyTasks(offset);
   const matrix='<details><summary>Prioritätenliste anzeigen</summary><table class="matrix"><thead><tr><th>P / D</th><th>Niedrig</th><th>Mittel</th><th>Hoch</th></tr></thead><tbody>'+[3,2,1].map(p=>'<tr><th>'+levelNames[p]+'</th>'+[1,2,3].map(d=>'<td>'+ranked.filter(t=>t.priority===p&&t.urgency===d).length+'</td>').join('')+'</tr>').join('')+'</tbody></table><small>Priorität × Dringlichkeit · Anzahl offener Aufgaben</small></details>';
-  return '<div class="panel"><h2>Tagesaufgaben · '+top.length+'</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task" data-drag-task="${escapeHtml(t.id)}" ${day>=0&&(sameRank(t,top[i-1])||sameRank(t,top[i+1]))?'data-draggable':''}><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}" ${t.done?'checked':''} ${state.projects[t.name]?.some(x=>x.id===t.id)?'':'disabled'}><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label>${reorderButtons(top,i)}${!t.done&&((day===0&&top.filter(x=>!x.done).at(-1)?.id===t.id)||(day===1&&top.find(x=>!x.done)?.id===t.id))?`<div class="day-move"><button data-move-id="${escapeHtml(t.id)}" data-move-delta="${day===0?1:-1}" aria-label="${day===0?'Auf morgen verschieben':'Auf heute vorziehen'}">${day===0?'→':'←'}</button></div>`:''}</div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
+  return '<div class="panel"><h2>Primär · '+top.length+'</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task" data-drag-task="${escapeHtml(t.id)}" ${day>=0&&(sameRank(t,top[i-1])||sameRank(t,top[i+1]))?'data-draggable':''}><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}" ${t.done?'checked':''} ${state.projects[t.name]?.some(x=>x.id===t.id)?'':'disabled'}><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label>${reorderButtons(top,i)}${!t.done&&((day===0&&top.filter(x=>!x.done).at(-1)?.id===t.id)||(day===1&&top.find(x=>!x.done)?.id===t.id))?`<div class="day-move"><button data-move-id="${escapeHtml(t.id)}" data-move-delta="${day===0?1:-1}" aria-label="${day===0?'Auf morgen verschieben':'Auf heute vorziehen'}">${day===0?'→':'←'}</button></div>`:''}</div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
 }
 function week() {
   const selection = Array.from({length:21},(_,i)=>windowStart+i-7).map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${index === 0 ? 'Heute' : date(index)}</button>`).join('');
@@ -322,7 +324,7 @@ function week() {
   const meals = (menus.length?menus[((session.n%menus.length)+menus.length)%menus.length]:[]).map((meal, index) =>
     `<div class="meal-check">${checklistItem('meal-'+session.n+'-'+index,(['Frühstück','Mittagessen','Abendessen'][index]||'Mahlzeit')+' · '+meal)}</div>`).join('');
   return header({today: 'Tagesplan', training: 'Training', food: 'Ernährung'}[page]) + `<div class="timeline-viewport" data-swipe-week><div class="timeline-track">${selection}</div></div><p class="muted">${date(day)}</p>`
-    + (page === 'today' ? progressPanel(day)+topTasks() : '')
+    + (page === 'today' ? progressPanel(day)+topTasks()+secondaryPanel() : '')
     + (page === 'food' ? '' : `<div class="panel"><h2>Training</h2>${training || '<p>Für diesen Tag ist kein Training hinterlegt.</p>'}
       ${page==='today'?'<button class="variant-add" data-add-daily-sport aria-label="Training hinzufügen">＋</button>':''}</div>`)
     + (page === 'training' ? '' : `<div class="panel"><h2>Ernährung</h2>${meals || '<p>Für diesen Tag sind keine Mahlzeiten hinterlegt.</p>'}
@@ -704,3 +706,18 @@ if ('serviceWorker' in navigator) {
 }
 
 app.addEventListener('click',event=>{const button=event.target.closest('[data-move-id]');if(button&&!button.disabled)moveDaily(button.dataset.moveId,Number(button.dataset.moveDelta));});
+
+function secondaryPanel(){
+ return '<div class="panel"><h2>Sekundär</h2>'+secondaryTasks(day).map(t=>'<div class="secondary-row" data-secondary-row="'+escapeHtml(t.id)+'"><label><input type="checkbox" data-secondary-check="'+escapeHtml(t.id)+'" '+(t.done?'checked':'')+'><span>'+escapeHtml(t.t)+'</span></label><button type="button" class="circle-delete" data-secondary-delete="'+escapeHtml(t.id)+'" hidden aria-label="Aufgabe löschen">×</button></div>').join('')+'<form class="secondary-form" data-secondary-form><input name="task" placeholder="Aufgabe hinzufügen" required autocomplete="off"><button type="submit" class="circle-ok" aria-label="Hinzufügen">✓</button></form></div>';
+}
+function saveSecondary(tasks){if(save({...state,routine:{...state.routine,secondary:{...state.routine.secondary,[dayNumber(day)]:tasks}}}))render();}
+app.addEventListener('submit',e=>{if(!e.target.matches('[data-secondary-form]'))return;e.preventDefault();e.stopPropagation();const t=new FormData(e.target).get('task').trim();if(t)saveSecondary([...secondaryTasks(day),{id:crypto.randomUUID(),t,done:false}]);});
+app.addEventListener('change',e=>{if(e.target.dataset.secondaryCheck)saveSecondary(secondaryTasks(day).map(t=>t.id===e.target.dataset.secondaryCheck?{...t,done:e.target.checked}:t));});
+let secondaryHold,secondaryStart;
+function cancelSecondaryHold(){clearTimeout(secondaryHold);secondaryStart=null;}
+function revealSecondary(row){app.querySelectorAll('[data-secondary-delete]').forEach(b=>b.hidden=b.parentElement!==row);}
+app.addEventListener('pointerdown',e=>{cancelSecondaryHold();const row=e.target.closest('[data-secondary-row]');if(!row||e.target.closest('input,button'))return;secondaryStart=[e.clientX,e.clientY];secondaryHold=setTimeout(()=>revealSecondary(row),500);});
+app.addEventListener('pointermove',e=>{if(secondaryStart&&Math.hypot(e.clientX-secondaryStart[0],e.clientY-secondaryStart[1])>10)cancelSecondaryHold();});
+window.addEventListener('pointerup',cancelSecondaryHold);window.addEventListener('pointercancel',cancelSecondaryHold);
+app.addEventListener('contextmenu',e=>{const row=e.target.closest('[data-secondary-row]');if(row){e.preventDefault();revealSecondary(row);}});
+app.addEventListener('click',e=>{const b=e.target.closest('[data-secondary-delete]');if(b){saveSecondary(secondaryTasks(day).filter(t=>t.id!==b.dataset.secondaryDelete));}else if(!e.target.closest('[data-secondary-row]'))revealSecondary(null);});
