@@ -1,6 +1,6 @@
 {
-  "name": "My Coach",
-  "short_name": "My Coach",
+  "name": "MyCoach Life Plan",
+  "short_name": "MyCoach Life Plan",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

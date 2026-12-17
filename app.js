@@ -173,7 +173,18 @@ function tile(destination, title, done, total, primary = false) {
 
 function applyTheme(dark){document.documentElement.dataset.theme=dark?'dark':'light';document.querySelector('meta[name="theme-color"]').content=dark?'#111b29':'#edf6ff';document.querySelectorAll('[data-theme-toggle]').forEach(b=>{b.textContent=dark?'☀':'☾';b.setAttribute('aria-pressed',String(dark));b.setAttribute('aria-label',dark?'Hellen Modus aktivieren':'Dark Mode aktivieren');});}
 const themeButton=()=>'<button type="button" class="theme-toggle" data-theme-toggle aria-label="Darstellung wechseln" aria-pressed="'+(document.documentElement.dataset.theme==='dark')+'">'+(document.documentElement.dataset.theme==='dark'?'☀':'☾')+'</button>';
-try{applyTheme(localStorage.getItem('my-coach-theme')==='dark');}catch{applyTheme(false);}
+function syncTheme() {
+  try {
+    applyTheme(localStorage.getItem('my-coach-theme') === 'dark');
+  } catch {
+    // The chosen theme still applies for the current page.
+  }
+}
+window.addEventListener('storage', event => {
+  if (event.key === 'my-coach-theme' || event.key === null) syncTheme();
+});
+window.addEventListener('pageshow', syncTheme);
+syncTheme();
 document.addEventListener('click',e=>{if(!e.target.closest('[data-theme-toggle]'))return;const dark=document.documentElement.dataset.theme!=='dark';applyTheme(dark);try{localStorage.setItem('my-coach-theme',dark?'dark':'light');}catch{}});
 
 const header = title => `<div class="row"><h1>${escapeHtml(title)}</h1><div class="header-actions">${themeButton()}<button class="home-back" data-go="home">Home</button></div></div>`;
@@ -250,8 +261,8 @@ function dayProgress(index){const n=dayNumber(index),session=scheduled(index),ta
 function progressPanel(index){const p=dayProgress(index);return `<div class="panel daily-progress"><small>${date(index)}</small><h2>${Math.round(p.done/Math.max(1,p.total)*100)} %</h2><progress value="${p.done}" max="${p.total||1}"></progress><p>${p.done}/${p.total} Tagespunkte erledigt</p></div>`;}
 function home() {
   const daily=dayProgress(0);
-  return `<div class="row"><h1>My Coach</h1>${themeButton()}</div>
-    <div class="panel" data-go="today" role="button" tabindex="0" style="cursor:pointer"><small>${date(0)}</small>
+  return `<div class="row"><h1 class="app-title">MyCoach <span>Life Plan</span></h1>${themeButton()}</div>
+    <div class="panel home-progress" data-go="today" role="button" tabindex="0" style="cursor:pointer"><small>${date(0)}</small>
       <h2>${Math.round(daily.done / Math.max(1,daily.total) * 100)} %</h2>
       <progress value="${daily.done}" max="${daily.total||1}"></progress>
       <p>${daily.done}/${daily.total} Tagespunkte erledigt</p>
@@ -378,7 +389,7 @@ function exportBackup() {
   const link = document.createElement('a');
   link.href = url;
   const stamp = [exportedAt.getFullYear(),String(exportedAt.getMonth()+1).padStart(2,'0'),String(exportedAt.getDate()).padStart(2,'0')].join('-')+'_'+[exportedAt.getHours(),exportedAt.getMinutes(),exportedAt.getSeconds()].map(n=>String(n).padStart(2,'0')).join('-');
-  link.download = 'My-Coach-Backup_'+stamp+'.json';
+  link.download = 'MyCoach-Life-Plan-Backup_'+stamp+'.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

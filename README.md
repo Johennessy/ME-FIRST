@@ -1,4 +1,4 @@
-# My Coach
+# MyCoach Life Plan
 
 Persönliches Dashboard für Projekte, Training, Ernährung und Einkauf. Die App läuft ohne Server für Nutzerdaten. Aufgaben und Fortschritte liegen im lokalen Speicher des Browserprofils. Unter **Daten** lassen sie sich als JSON sichern und wieder importieren. Ein Import ersetzt den aktuellen Stand. Der Tagesplan beginnt automatisch mit dem heutigen Tag.
 
