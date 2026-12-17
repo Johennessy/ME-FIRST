@@ -8,9 +8,15 @@
   "theme_color": "#edf6ff",
   "icons": [
     {
-      "src": "icon-check-v11.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "icon-check-v12-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-check-v12-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ],
