@@ -1,6 +1,6 @@
 const scope = self.registration.scope;
 const cachePrefix = `me-first:${scope}:`;
-const cacheName = `${cachePrefix}7`;
+const cacheName = `${cachePrefix}8`;
 const entry = new URL('./', scope).href;
 const assets = ['', 'index.html', 'app.js', 'manifest.json', 'icon-192.png', 'icon-512.png']
   .map(path => new URL(path, scope).href);
