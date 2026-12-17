@@ -174,15 +174,16 @@ function dailyTasks(index){
  const ranked=rankedTasks();
  const moves=(state.routine.moves||[]).filter(m=>m.target>=today&&ranked.some(t=>t.id===m.id));
  const pinned=new Set(moves.map(m=>m.id));
- const pool=ranked.filter(t=>!pinned.has(t.id));
- let offset=0,result=[];
+ let pool=ranked.filter(t=>!pinned.has(t.id)), carry=[], result=[];
  for(let i=0;i<=index;i++){
   const n=today+i, completed=completedFor(n);
-  const incoming=moves.filter(m=>m.target===n).map(m=>ranked.find(t=>t.id===m.id));
-  const completedExtra=completed.filter(t=>(state.routine.moves||[]).some(m=>m.id===t.id&&m.target===n)).length;
-  const count=Math.max(0,3-completed.length+completedExtra);
-  result=[...completed,...incoming,...pool.slice(offset,offset+count)];
-  offset+=count;
+  const incoming=[...carry,...moves.filter(m=>m.target===n).map(m=>ranked.find(t=>t.id===m.id))];
+  const completedExtra=i===0?completed.filter(t=>(state.routine.moves||[]).some(m=>m.id===t.id&&m.target===n)).length:0;
+  const capacity=Math.max(0,3-completed.length+completedExtra);
+  const chosen=i===0?incoming:incoming.slice(0,capacity);
+  carry=incoming.slice(chosen.length);
+  const count=i===0?capacity:Math.max(0,capacity-chosen.length);
+  result=[...completed,...chosen,...pool.splice(0,count)];
  }
  return result;
 }
