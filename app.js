@@ -157,7 +157,7 @@ function scheduled(index) {
  return {id:'r'+n+'-'+pick.id+'-'+variant, sport:pick, plan:plans[variant]||['',''], n};
 }
 function routinePage(){
- return header('Routine')+'<h2>Training</h2>'+state.routine.activities.map(s=>'<div class="panel routine-sport"><div class="row"><h2 data-activity-title="'+escapeHtml(s.id)+'">'+escapeHtml(s.name)+'</h2><button class="rating-button level-'+state.routine.priorities[s.id]+'" data-sport="'+s.id+'">'+levelNames[state.routine.priorities[s.id]]+' ⌄</button></div>'+(state.routine.variants[s.id]||s.plans).map((p,i)=>'<details data-variant="'+s.id+':'+i+'"><summary>'+escapeHtml(p[0])+'</summary>'+(p[1]?'<p class="program">'+escapeHtml(p[1])+'</p>':'')+'</details>').join('')+((state.routine.variants[s.id]||s.plans).length<5?'<button class="variant-add" data-add-variant="'+s.id+'" aria-label="Variation hinzufügen">＋</button>':'')+'</div>').join('')+'<button class="variant-add" data-add-activity aria-label="Sportart hinzufügen">＋</button><h2>Ernährung</h2><p class="muted">Deine Mahlzeiten-Kombinationen wechseln im Tagesplan.</p>'+state.routine.meals.map((m,i)=>'<div class="panel meal-card">'+m.map(escapeHtml).join(' · ')+'<button class="meal-remove" data-remove-meal="'+i+'" aria-label="Entfernen">×</button></div>').join('')+'<form class="panel" data-form="meal"><label>Frühstück<input name="name" required></label><label>Mittagessen<input name="lunch" required></label><label>Abendessen<input name="dinner" required></label><button>Menü hinzufügen</button></form>';
+ return header('Routine')+'<h2>Training</h2>'+state.routine.activities.map(s=>'<div class="panel routine-sport" data-activity-title="'+escapeHtml(s.id)+'"><div class="row"><h2>'+escapeHtml(s.name)+'</h2><button class="rating-button level-'+state.routine.priorities[s.id]+'" data-sport="'+s.id+'">'+levelNames[state.routine.priorities[s.id]]+' ⌄</button></div>'+(state.routine.variants[s.id]||s.plans).map((p,i)=>'<details data-variant="'+s.id+':'+i+'"><summary>'+escapeHtml(p[0])+'</summary>'+(p[1]?'<p class="program">'+escapeHtml(p[1])+'</p>':'')+'</details>').join('')+((state.routine.variants[s.id]||s.plans).length<5?'<button class="variant-add" data-add-variant="'+s.id+'" aria-label="Variation hinzufügen">＋</button>':'')+'</div>').join('')+'<button class="variant-add" data-add-activity aria-label="Sportart hinzufügen">＋</button><h2>Ernährung</h2><p class="muted">Deine Mahlzeiten-Kombinationen wechseln im Tagesplan.</p>'+state.routine.meals.map((m,i)=>'<div class="panel meal-card">'+m.map(escapeHtml).join(' · ')+'<button class="meal-remove" data-remove-meal="'+i+'" aria-label="Entfernen">×</button></div>').join('')+'<form class="panel" data-form="meal"><label>Frühstück<input name="name" required></label><label>Mittagessen<input name="lunch" required></label><label>Abendessen<input name="dinner" required></label><button>Menü hinzufügen</button></form>';
 }
 function checklistItem(id, title) {
   return `<label><input type="checkbox" data-check="${escapeHtml(id)}" ${state.checks[checkKey(id)] ? 'checked' : ''}><span>${escapeHtml(title)}</span></label>`;
@@ -228,9 +228,10 @@ function editDailySport(id){
  else return;dailySport[n]={extra,removed};if(save({...state,routine:{...state.routine,dailySport}}))render();
  },{once:true});dialog.showModal();
 }
-let sportHold,sportTarget,sportX,sportY;
+let sportHold,sportTarget,sportX,sportY,sportSuppressUntil=0;
+app.addEventListener('click',e=>{if(Date.now()<sportSuppressUntil&&e.target.closest('[data-daily-sport]')){e.preventDefault();e.stopImmediatePropagation();}},true);
 function cancelSportHold(){clearTimeout(sportHold);sportTarget=null;}
-app.addEventListener('pointerdown',e=>{cancelSportHold();const el=e.target.closest('[data-daily-sport]');if(!el||e.target.closest('input')||e.button!==0)return;sportTarget=el;sportX=e.clientX;sportY=e.clientY;sportHold=setTimeout(()=>{if(sportTarget===el){cancelSportHold();editDailySport(el.dataset.dailySport);}},550);});
+app.addEventListener('pointerdown',e=>{cancelSportHold();const el=e.target.closest('[data-daily-sport]');if(!el||e.button!==0)return;sportTarget=el;sportX=e.clientX;sportY=e.clientY;sportHold=setTimeout(()=>{if(sportTarget===el){cancelSportHold();sportSuppressUntil=Date.now()+800;editDailySport(el.dataset.dailySport);}},550);});
 app.addEventListener('pointermove',e=>{if(sportTarget&&Math.hypot(e.clientX-sportX,e.clientY-sportY)>10)cancelSportHold();});
 window.addEventListener('pointerup',cancelSportHold);window.addEventListener('pointercancel',cancelSportHold);
 app.addEventListener('contextmenu',e=>{const el=e.target.closest('[data-daily-sport]');if(el){e.preventDefault();cancelSportHold();editDailySport(el.dataset.dailySport);}});
@@ -354,7 +355,6 @@ function settings() {
 }
 
 function render() {
-  ensureDaily();
   if (page === 'home') app.innerHTML = home();
   else if (['today', 'training', 'food'].includes(page)) app.innerHTML = week();
   else if (page === 'routine') app.innerHTML = routinePage();
@@ -363,6 +363,7 @@ function render() {
     + '<form class="add" data-form="grocery"><input name="name" type="text" placeholder="Neuer Einkauf" aria-label="Neuer Einkauf" required><button>Hinzufügen</button></form>';
   else if (page.startsWith('project:')) app.innerHTML = project(page.slice(8));
   else app.innerHTML = settings();
+  if(page==='today'){const selected=day;requestAnimationFrame(()=>{if(page==='today'&&day===selected)ensureDaily();});}
 }
 
 function exportBackup() {
@@ -409,10 +410,10 @@ function editProjectTitle(){
 let titleHold,titleTarget,titleX,titleY;
 function cancelTitle(){clearTimeout(titleHold);titleTarget=null;}
 function editTitle(el){if(el.hasAttribute('data-project-title'))editProjectTitle();else editActivity(el.dataset.activityTitle);}
-app.addEventListener('pointerdown',e=>{cancelTitle();const el=e.target.closest('[data-project-title],[data-activity-title]');if(!el||e.button!==0)return;titleTarget=el;titleX=e.clientX;titleY=e.clientY;titleHold=setTimeout(()=>{if(titleTarget===el){cancelTitle();editTitle(el);}},550);});
+app.addEventListener('pointerdown',e=>{cancelTitle();const el=e.target.closest('[data-variant],button,input')?null:e.target.closest('[data-project-title],[data-activity-title]');if(!el||e.button!==0)return;titleTarget=el;titleX=e.clientX;titleY=e.clientY;titleHold=setTimeout(()=>{if(titleTarget===el){cancelTitle();editTitle(el);}},550);});
 app.addEventListener('pointermove',e=>{if(titleTarget&&Math.hypot(e.clientX-titleX,e.clientY-titleY)>10)cancelTitle();});
 window.addEventListener('pointerup',cancelTitle);window.addEventListener('pointercancel',cancelTitle);
-app.addEventListener('contextmenu',e=>{const el=e.target.closest('[data-project-title],[data-activity-title]');if(el){e.preventDefault();cancelTitle();editTitle(el);}});
+app.addEventListener('contextmenu',e=>{const el=e.target.closest('[data-variant],button,input')?null:e.target.closest('[data-project-title],[data-activity-title]');if(el){e.preventDefault();cancelTitle();editTitle(el);}});
 let variantTimer,variantTarget,variantX,variantY,variantSuppress=false;
 function editVariant(el){
  const [id,raw]=el.dataset.variant.split(':');const i=Number(raw);const s=state.routine.activities.find(s=>s.id===id);if(!s)return;
@@ -721,3 +722,5 @@ app.addEventListener('pointermove',e=>{if(secondaryStart&&Math.hypot(e.clientX-s
 window.addEventListener('pointerup',cancelSecondaryHold);window.addEventListener('pointercancel',cancelSecondaryHold);
 app.addEventListener('contextmenu',e=>{const row=e.target.closest('[data-secondary-row]');if(row){e.preventDefault();revealSecondary(row);}});
 app.addEventListener('click',e=>{const b=e.target.closest('[data-secondary-delete]');if(b){saveSecondary(secondaryTasks(day).filter(t=>t.id!==b.dataset.secondaryDelete));}else if(!e.target.closest('[data-secondary-row]'))revealSecondary(null);});
+
+ document.querySelectorAll('dialog').forEach(dialog=>dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close('cancel');}));
