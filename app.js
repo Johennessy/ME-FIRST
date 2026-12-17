@@ -278,18 +278,39 @@ function reorderDaily(id,delta){
  if(x<0||y<0)return;[order[x],order[y]]=[order[y],order[x]];
  if(save({...state,routine:{...state.routine,taskOrder:order}}))render();
 }
-function reorderButtons(top,i){
- if(day<0)return '';
- const t=top[i],buttons=[-1,1].filter(d=>sameRank(t,top[i+d])).map(d=>'<button data-order-id="'+escapeHtml(t.id)+'" data-order-delta="'+d+'" aria-label="'+(d<0?'Nach oben':'Nach unten')+'">'+(d<0?'↑':'↓')+'</button>').join('');
- return buttons?'<div class="day-order">'+buttons+'</div>':'';
+function reorderButtons(top,i){return '';}
+let taskDrag=null,dragClickUntil=0;
+function clearTaskDrag(commit=false){
+ const d=taskDrag;if(!d)return;taskDrag=null;clearTimeout(d.timer);
+ if(!d.active)return;
+ d.ghost.remove();d.rows.forEach(r=>{r.classList.remove('drag-source','drag-target');});
+ dragClickUntil=Date.now()+450;
+ if(!commit||d.target===d.index)return;
+ const list=dailyTasks(day),a=list[d.index],b=list[d.target];
+ if(!sameRank(a,b)||a.id!==d.id)return;
+ const order=rankedTasks().map(t=>t.id),from=order.indexOf(a.id),to=order.indexOf(b.id);
+ if(from<0||to<0)return;order.splice(from,1);order.splice(to,0,a.id);
+ if(save({...state,routine:{...state.routine,taskOrder:order}}))render();
 }
-app.addEventListener('click',e=>{const b=e.target.closest('[data-order-id]');if(b)reorderDaily(b.dataset.orderId,Number(b.dataset.orderDelta));});
+app.addEventListener('pointerdown',e=>{
+ const row=e.target.closest('[data-drag-task]');if(!row||e.target.closest('button,input')||e.button!==0||day<0)return;
+ const list=dailyTasks(day),index=list.findIndex(t=>t.id===row.dataset.dragTask);
+ if(!sameRank(list[index],list[index-1])&&!sameRank(list[index],list[index+1]))return;
+ const rows=[...row.parentElement.querySelectorAll('[data-drag-task]')],rect=row.getBoundingClientRect();
+ const d={row,rows,index,target:index,id:row.dataset.dragTask,x:e.clientX,y:e.clientY,offset:e.clientY-rect.top,pointer:e.pointerId,active:false};taskDrag=d;
+ d.timer=setTimeout(()=>{if(taskDrag!==d)return;d.active=true;d.ghost=row.cloneNode(true);d.ghost.removeAttribute('data-drag-task');d.ghost.classList.add('task-ghost');d.ghost.setAttribute('aria-hidden','true');Object.assign(d.ghost.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px'});document.body.append(d.ghost);row.classList.add('drag-source');try{row.setPointerCapture(d.pointer);}catch{}},350);
+});
+window.addEventListener('pointermove',e=>{const d=taskDrag;if(!d||e.pointerId!==d.pointer)return;if(!d.active){if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>10)clearTaskDrag();return;}e.preventDefault();d.ghost.style.top=(e.clientY-d.offset)+'px';const list=dailyTasks(day);let target=d.index,best=Infinity;d.rows.forEach((row,i)=>{if(i!==d.index&&!sameRank(list[d.index],list[i]))return;const r=row.getBoundingClientRect(),dist=Math.abs(e.clientY-(r.top+r.height/2));if(dist<best){best=dist;target=i;}});d.target=target;d.rows.forEach((r,i)=>r.classList.toggle('drag-target',i===target&&i!==d.index));},{passive:false});
+window.addEventListener('pointerup',e=>{if(taskDrag?.pointer===e.pointerId)clearTaskDrag(true);});
+window.addEventListener('pointercancel',()=>clearTaskDrag());
+app.addEventListener('click',e=>{if(Date.now()<dragClickUntil&&e.target.closest('.top-task')){e.preventDefault();e.stopImmediatePropagation();}},true);
+app.addEventListener('contextmenu',e=>{if(e.target.closest('[data-drag-task]'))e.preventDefault();});
 function topTasks() {
   const ranked=rankedTasks();
   const offset=day;
   const top=dailyTasks(offset);
   const matrix='<details><summary>Prioritätenliste anzeigen</summary><table class="matrix"><thead><tr><th>P / D</th><th>Niedrig</th><th>Mittel</th><th>Hoch</th></tr></thead><tbody>'+[3,2,1].map(p=>'<tr><th>'+levelNames[p]+'</th>'+[1,2,3].map(d=>'<td>'+ranked.filter(t=>t.priority===p&&t.urgency===d).length+'</td>').join('')+'</tr>').join('')+'</tbody></table><small>Priorität × Dringlichkeit · Anzahl offener Aufgaben</small></details>';
-  return '<div class="panel"><h2>Tagesaufgaben · '+top.length+'</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}" ${t.done?'checked':''} ${state.projects[t.name]?.some(x=>x.id===t.id)?'':'disabled'}><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label>${reorderButtons(top,i)}${!t.done&&((day===0&&top.filter(x=>!x.done).at(-1)?.id===t.id)||(day===1&&top.find(x=>!x.done)?.id===t.id))?`<div class="day-move"><button data-move-id="${escapeHtml(t.id)}" data-move-delta="${day===0?1:-1}" aria-label="${day===0?'Auf morgen verschieben':'Auf heute vorziehen'}">${day===0?'→':'←'}</button></div>`:''}</div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
+  return '<div class="panel"><h2>Tagesaufgaben · '+top.length+'</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task" data-drag-task="${escapeHtml(t.id)}" ${day>=0&&(sameRank(t,top[i-1])||sameRank(t,top[i+1]))?'data-draggable':''}><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}" ${t.done?'checked':''} ${state.projects[t.name]?.some(x=>x.id===t.id)?'':'disabled'}><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label>${reorderButtons(top,i)}${!t.done&&((day===0&&top.filter(x=>!x.done).at(-1)?.id===t.id)||(day===1&&top.find(x=>!x.done)?.id===t.id))?`<div class="day-move"><button data-move-id="${escapeHtml(t.id)}" data-move-delta="${day===0?1:-1}" aria-label="${day===0?'Auf morgen verschieben':'Auf heute vorziehen'}">${day===0?'→':'←'}</button></div>`:''}</div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
 }
 function week() {
   const selection = Array.from({length:21},(_,i)=>windowStart+i-7).map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${index === 0 ? 'Heute' : date(index)}</button>`).join('');
