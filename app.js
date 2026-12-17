@@ -276,39 +276,54 @@ function ratings(task,name) {
   return '<div class="ratings" style="display:grid;grid-template-columns:90px 90px;justify-content:end;width:100%;margin:2px 0 12px;gap:12px">'+['priority','urgency'].map(k=>`<div class="rating-label">${k==='priority'?'Priorität':'Dringlichkeit'}<button type="button" class="rating-button level-${level(task[k])}" data-rate="${k}" data-project="${escapeHtml(name)}" data-id="${escapeHtml(task.id)}">${levelNames[level(task[k])]}</button></div>`).join('')+'</div>';
 }
 function sameRank(a,b){return !!a&&!!b&&!a.done&&!b.done&&a.priority===b.priority&&a.urgency===b.urgency;}
-installLongPressReorder(app, '[data-drag-task]', (from, to) => {
-  if (day < 0 || !from.hasAttribute('data-draggable')) return false;
-  const list = dailyTasks(day);
-  return sameRank(list.find(task => task.id === from.dataset.dragTask),
-    list.find(task => task.id === to.dataset.dragTask));
-}, (row, from, to) => {
-  const list = dailyTasks(day);
-  const a = list[from], b = list[to];
-  if (!sameRank(a, b) || a.id !== row.dataset.dragTask) return;
-  const order = rankedTasks().map(task => task.id);
-  const source = order.indexOf(a.id), target = order.indexOf(b.id);
-  if (source < 0 || target < 0) return;
-  order.splice(source, 1);
-  order.splice(target, 0, a.id);
-  if (save({...state, routine: {...state.routine, taskOrder: order}})) render();
-});
-
-installLongPressReorder(app, '[data-project-task]', () => true, (row, from, to) => {
-  if (!page.startsWith('project:')) return;
-  const name = page.slice(8);
-  const tasks = [...state.projects[name]];
-  if (tasks[from]?.id !== row.dataset.projectTask) return;
-  const [task] = tasks.splice(from, 1);
-  tasks.splice(to, 0, task);
-  if (save({...state, projects: {...state.projects, [name]: tasks}})) render();
-});
-
+function reorderDaily(id,delta){
+ if(day<0)return;
+ const list=dailyTasks(day),i=list.findIndex(t=>t.id===id),a=list[i],b=list[i+delta];
+ if(!sameRank(a,b))return;
+ const order=rankedTasks().map(t=>t.id),x=order.indexOf(a.id),y=order.indexOf(b.id);
+ if(x<0||y<0)return;[order[x],order[y]]=[order[y],order[x]];
+ if(save({...state,routine:{...state.routine,taskOrder:order}}))render();
+}
+function reorderButtons(top,i){return '';}
+let taskDrag=null,dragClickUntil=0;
+function clearTaskDrag(commit=false){
+ const d=taskDrag;if(!d)return;taskDrag=null;clearTimeout(d.timer);
+ if(!d.active)return;
+ d.ghost.remove();d.rows.forEach(r=>{r.classList.remove('drag-source','drag-target');});
+ dragClickUntil=Date.now()+450;
+ if(!commit||d.target===d.index)return;
+ const list=dailyTasks(day),a=list[d.index],b=list[d.target];
+ if(!sameRank(a,b)||a.id!==d.id)return;
+ const order=rankedTasks().map(t=>t.id),from=order.indexOf(a.id),to=order.indexOf(b.id);
+ if(from<0||to<0)return;order.splice(from,1);order.splice(to,0,a.id);
+ if(save({...state,routine:{...state.routine,taskOrder:order}}))render();
+}
+function beginTaskDrag(e){
+ const row=e.target.closest('[data-drag-task]');if(!row||e.target.closest('button,input')||e.button!==0||day<0)return;
+ if(taskDrag)clearTaskDrag();
+ const list=dailyTasks(day),index=list.findIndex(t=>t.id===row.dataset.dragTask);
+ if(!sameRank(list[index],list[index-1])&&!sameRank(list[index],list[index+1]))return;
+ const rows=[...row.parentElement.querySelectorAll('[data-drag-task]')],rect=row.getBoundingClientRect();
+ const d={row,rows,index,target:index,id:row.dataset.dragTask,x:e.clientX,y:e.clientY,offset:e.clientY-rect.top,pointer:e.pointerId,active:false,touch:!!e.touch};taskDrag=d;
+ d.timer=setTimeout(()=>{if(taskDrag!==d)return;d.active=true;d.ghost=row.cloneNode(true);d.ghost.removeAttribute('data-drag-task');d.ghost.classList.add('task-ghost');d.ghost.setAttribute('aria-hidden','true');Object.assign(d.ghost.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px'});document.body.append(d.ghost);row.classList.add('drag-source');if(!d.touch)try{row.setPointerCapture(d.pointer);}catch{}},350);
+}
+function moveTaskDrag(e){const d=taskDrag;if(!d||e.pointerId!==d.pointer)return;if(!d.active){if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>10)clearTaskDrag();return;}e.preventDefault();d.ghost.style.top=(e.clientY-d.offset)+'px';const list=dailyTasks(day);let target=d.index,best=Infinity;d.rows.forEach((row,i)=>{if(i!==d.index&&!sameRank(list[d.index],list[i]))return;const r=row.getBoundingClientRect(),dist=Math.abs(e.clientY-(r.top+r.height/2));if(dist<best){best=dist;target=i;}});d.target=target;d.rows.forEach((r,i)=>r.classList.toggle('drag-target',i===target&&i!==d.index));}
+window.addEventListener('pointerup',e=>{if(!taskDrag?.touch&&taskDrag?.pointer===e.pointerId)clearTaskDrag(true);});
+window.addEventListener('pointercancel',e=>{if(taskDrag?.pointer===e.pointerId)clearTaskDrag();});
+app.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')beginTaskDrag(e);});
+window.addEventListener('pointermove',e=>{if(!taskDrag?.touch)moveTaskDrag(e);},{passive:false});
+app.addEventListener('touchstart',e=>{if(e.touches.length!==1){clearTaskDrag();return;}const t=e.changedTouches[0];beginTaskDrag({target:e.target,button:0,clientX:t.clientX,clientY:t.clientY,pointerId:t.identifier,touch:true});},{passive:true});
+app.addEventListener('touchmove',e=>{const d=taskDrag;if(!d?.touch)return;const t=Array.from(e.changedTouches).find(t=>t.identifier===d.pointer);if(!t)return;if(!e.cancelable){clearTaskDrag();return;}moveTaskDrag({pointerId:t.identifier,clientX:t.clientX,clientY:t.clientY,preventDefault:()=>e.preventDefault()});},{passive:false});
+app.addEventListener('touchend',e=>{if(taskDrag?.touch&&Array.from(e.changedTouches).some(t=>t.identifier===taskDrag.pointer)){if(taskDrag.active&&e.cancelable)e.preventDefault();clearTaskDrag(true);}},{passive:false});
+app.addEventListener('touchcancel',()=>{if(taskDrag?.touch)clearTaskDrag();});
+app.addEventListener('click',e=>{if(Date.now()<dragClickUntil&&e.target.closest('.top-task')){e.preventDefault();e.stopImmediatePropagation();}},true);
+app.addEventListener('contextmenu',e=>{if(e.target.closest('[data-drag-task]'))e.preventDefault();});
 function topTasks() {
   const ranked=rankedTasks();
   const offset=day;
   const top=dailyTasks(offset);
   const matrix='<details><summary>Prioritätenliste anzeigen</summary><table class="matrix"><thead><tr><th>P / D</th><th>Niedrig</th><th>Mittel</th><th>Hoch</th></tr></thead><tbody>'+[3,2,1].map(p=>'<tr><th>'+levelNames[p]+'</th>'+[1,2,3].map(d=>'<td>'+ranked.filter(t=>t.priority===p&&t.urgency===d).length+'</td>').join('')+'</tr>').join('')+'</tbody></table><small>Priorität × Dringlichkeit · Anzahl offener Aufgaben</small></details>';
-  return '<div class="panel"><h2>To-dos primär</h2>'+ (top.length?top.map((t,i)=>`<div class="top-task" data-drag-task="${escapeHtml(t.id)}" ${day>=0&&(sameRank(t,top[i-1])||sameRank(t,top[i+1]))?'data-draggable':''}><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}" ${t.done?'checked':''} ${state.projects[t.name]?.some(x=>x.id===t.id)?'':'disabled'}><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label>${!t.done&&((day===0&&top.filter(x=>!x.done).at(-1)?.id===t.id)||(day===1&&top.find(x=>!x.done)?.id===t.id))?`<div class="day-move"><button data-move-id="${escapeHtml(t.id)}" data-move-delta="${day===0?1:-1}" aria-label="${day===0?'Auf morgen verschieben':'Auf heute vorziehen'}">${day===0?'→':'←'}</button></div>`:''}</div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
+  return '<div class="panel"><h2>To-dos primär</h2>'+ (top.length?top.map((t,i)=>`<div class="top-task" data-drag-task="${escapeHtml(t.id)}" ${day>=0&&(sameRank(t,top[i-1])||sameRank(t,top[i+1]))?'data-draggable':''}><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}" ${t.done?'checked':''} ${state.projects[t.name]?.some(x=>x.id===t.id)?'':'disabled'}><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label>${reorderButtons(top,i)}${!t.done&&((day===0&&top.filter(x=>!x.done).at(-1)?.id===t.id)||(day===1&&top.find(x=>!x.done)?.id===t.id))?`<div class="day-move"><button data-move-id="${escapeHtml(t.id)}" data-move-delta="${day===0?1:-1}" aria-label="${day===0?'Auf morgen verschieben':'Auf heute vorziehen'}">${day===0?'→':'←'}</button></div>`:''}</div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
 }
 function week() {
   const selection = Array.from({length:21},(_,i)=>windowStart+i-7).map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${index === 0 ? 'Heute' : date(index)}</button>`).join('');
@@ -333,9 +348,9 @@ function project(name) {
   const done = tasks.filter(task => task.done).length;
   return header(name).replace('<h1>','<h1 data-project-title>') + `<div class="panel">${done}/${tasks.length} erledigt
     <progress value="${done}" max="${tasks.length || 1}"></progress></div>`
-    + `<div class="project-tasks">${tasks.map(task => `<div data-project-task="${escapeHtml(task.id)}"><div class="task"><label>
-      <input type="checkbox" data-task="${escapeHtml(task.id)}" ${task.done ? 'checked' : ''}><span>${escapeHtml(task.t)}</span></label>
-      <button type="button" class="task-edit" data-rename="${escapeHtml(task.id)}" data-project="${escapeHtml(name)}" aria-label="Aufgabe umbenennen">✎</button><button class="del" data-delete="${escapeHtml(task.id)}" aria-label="Aufgabe löschen">×</button></div>${ratings(task,name)}</div>`).join('')}</div>`
+    + tasks.map(task => `<div class="task"><label>
+      <input type="checkbox" data-task="${escapeHtml(task.id)}" ${task.done ? 'checked' : ''}><span data-rename="${escapeHtml(task.id)}" data-project="${escapeHtml(name)}" style="user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-y">${escapeHtml(task.t)}</span></label>
+      <button class="del" data-delete="${escapeHtml(task.id)}" aria-label="Aufgabe löschen">×</button></div>${ratings(task,name)}`).join('')
     + '<form class="add" data-form="task"><input name="name" type="text" aria-label="Neue Aufgabe" placeholder="Neue Aufgabe" required><button>Hinzufügen</button></form>';
 }
 
@@ -485,7 +500,7 @@ function renameTask(el) {
 function cancelRename(){clearTimeout(renameTimer);renameTarget=null;}
 app.addEventListener('pointerdown',e=>{
   cancelRename();suppressRename=false;
-  const el=e.target.closest('[data-rename-grocery]');
+  const el=e.target.closest('[data-rename], [data-rename-grocery]');
   if(!el||e.button!==0||!e.isPrimary)return;
   renameTarget=el;renameX=e.clientX;renameY=e.clientY;
   renameTimer=setTimeout(()=>{if(renameTarget===el){suppressRename=true;cancelRename();renameTask(el);}},550);
@@ -493,8 +508,8 @@ app.addEventListener('pointerdown',e=>{
 app.addEventListener('pointermove',e=>{if(renameTarget&&Math.hypot(e.clientX-renameX,e.clientY-renameY)>10)cancelRename();});
 window.addEventListener('pointerup',cancelRename);
 window.addEventListener('pointercancel',cancelRename);
-app.addEventListener('contextmenu',e=>{const el=e.target.closest('[data-rename-grocery]');if(!el)return;e.preventDefault();cancelRename();if(!suppressRename){suppressRename=true;renameTask(el);}});
-document.addEventListener('click',e=>{if(suppressRename&&e.target.closest('[data-rename-grocery]')){e.preventDefault();e.stopImmediatePropagation();suppressRename=false;}},true);
+app.addEventListener('contextmenu',e=>{const el=e.target.closest('[data-rename], [data-rename-grocery]');if(!el)return;e.preventDefault();cancelRename();if(!suppressRename){suppressRename=true;renameTask(el);}});
+document.addEventListener('click',e=>{if(suppressRename&&e.target.closest('[data-rename], [data-rename-grocery]')){e.preventDefault();e.stopImmediatePropagation();suppressRename=false;}},true);
 app.addEventListener('keydown',e=>{if(e.target.matches('[data-go="today"][role="button"]')&&['Enter',' '].includes(e.key)){e.preventDefault();go('today');}});
 let holdTimer, holdTarget, holdX, holdY, suppressTile;
 function cancelHold() { clearTimeout(holdTimer); holdTarget = null; }
@@ -555,8 +570,7 @@ function ask(message, title='Bitte bestätigen') {
 document.addEventListener('click', async event => {
   const button = event.target.closest('button, [data-go]');
   if (!button) return;
-  if (button.dataset.rename !== undefined) { renameTask(button); }
-  else if(button.dataset.addActivity!==undefined){editActivity(null);}
+  if(button.dataset.addActivity!==undefined){editActivity(null);}
  else if(button.dataset.addVariant){editVariant({dataset:{variant:button.dataset.addVariant+':-1'}});}
  else if(button.dataset.sport){
  const id=button.dataset.sport;
