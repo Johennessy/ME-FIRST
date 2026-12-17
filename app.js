@@ -134,7 +134,7 @@ function home() {
   const foodDone = completed(nutrition);
   const total = training.length + nutrition.length;
   return `<h1>ME FIRST</h1>
-    <div class="panel"><small>${date(0)} – ${date(6)}</small>
+    <div class="panel" data-go="today" role="button" tabindex="0" style="cursor:pointer"><small>${date(0)} – ${date(6)}</small>
       <h2>${Math.round((trainingDone + foodDone) / total * 100)} %</h2>
       <progress value="${trainingDone + foodDone}" max="${total}"></progress>
       <p>${trainingDone}/${training.length} Trainingseinheiten · ${foodDone}/7 Tage ohne zugesetzten Zucker</p>
@@ -159,9 +159,9 @@ function ratings(task,name) {
 }
 function topTasks() {
   const ranked=rankedTasks();
-  const top=ranked.slice(0,3);
+  const top=ranked.slice(day*3,day*3+3);
   const matrix='<details><summary>Eisenhower-Matrix anzeigen</summary><table class="matrix"><thead><tr><th>P / D</th><th>Niedrig</th><th>Mittel</th><th>Hoch</th></tr></thead><tbody>'+[3,2,1].map(p=>'<tr><th>'+levelNames[p]+'</th>'+[1,2,3].map(d=>'<td>'+ranked.filter(t=>t.priority===p&&t.urgency===d).length+'</td>').join('')+'</tr>').join('')+'</tbody></table><small>Priorität × Dringlichkeit · Anzahl offener Aufgaben</small></details>';
-  return '<div class="panel"><h2>Top 3 · Eisenhower</h2><p class="muted">Offene Aufgaben aus allen Projekten</p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}"><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Alle Projektaufgaben erledigt.</p>')+matrix+'</div>';
+  return '<div class="panel"><h2>Top 3 · Eisenhower</h2><p class="muted">Automatisch nach Rang auf die Wochentage verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}"><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
 }
 function week() {
   const selection = weekdays.map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${['Mo','Di','Mi','Do','Fr','Sa','So'][index]}</button>`).join('');
@@ -169,7 +169,7 @@ function week() {
   const training = state.plan.training[day].map((title, entry) => checklistItem(trainingId(day, entry), title)).join('');
   const meals = state.plan.meals[day].map((meal, index) =>
     `<p><small>${['Frühstück', 'Mittagessen', 'Abendessen'][index] ?? 'Weitere Mahlzeit'}</small><br>${escapeHtml(meal)}</p>`).join('');
-  return header({today: 'Tagesplan', training: 'Training', food: 'Ernährung'}[page]) + `<div class="week">${selection}</div>`
+  return header({today: 'Tagesplan', training: 'Training', food: 'Ernährung'}[page]) + `<div class="week">${selection}</div><p class="muted">${date(day)}</p>`
     + (page === 'today' ? topTasks() : '')
     + (page === 'food' ? '' : `<div class="panel"><h2>Training</h2>${training || '<p>Für diesen Tag ist kein Training hinterlegt.</p>'}
       ${program ? `<details><summary>${escapeHtml(program.title)}</summary><p class="program">${escapeHtml(program.text)}</p></details>` : ''}</div>`)
@@ -184,7 +184,7 @@ function project(name) {
   return header(name) + `<div class="panel">${done}/${tasks.length} erledigt
     <progress value="${done}" max="${tasks.length || 1}"></progress></div>`
     + tasks.map(task => `<div class="task"><label>
-      <input type="checkbox" data-task="${escapeHtml(task.id)}" ${task.done ? 'checked' : ''}><span>${escapeHtml(task.t)}</span></label>
+      <input type="checkbox" data-task="${escapeHtml(task.id)}" ${task.done ? 'checked' : ''}><span data-rename="${escapeHtml(task.id)}" data-project="${escapeHtml(name)}" style="user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-y">${escapeHtml(task.t)}</span></label>
       <button class="del" data-delete="${escapeHtml(task.id)}" aria-label="Aufgabe löschen">×</button></div>${ratings(task,name)}`).join('')
     + '<form class="add" data-form="task"><input name="name" type="text" aria-label="Neue Aufgabe" placeholder="Neue Aufgabe" required><button>Hinzufügen</button></form>';
 }
@@ -230,6 +230,30 @@ async function requestPersistence() {
     : 'Der Browser hat dauerhaften Speicher nicht freigegeben. Du kannst deinen Stand als Backup sichern.';
 }
 
+let renameTimer, renameTarget, renameX, renameY, suppressRename;
+function renameTask(el) {
+  const name=el.dataset.project, id=el.dataset.rename;
+  const task=state.projects[name]?.find(t=>t.id===id);
+  if (!task) return;
+  const value=prompt('Aufgabe umbenennen',task.t);
+  if (value===null || !value.trim() || value.trim()===task.t) return;
+  const tasks=state.projects[name].map(t=>t.id===id?{...t,t:value.trim()}:t);
+  if(save({...state,projects:{...state.projects,[name]:tasks}})) render();
+}
+function cancelRename(){clearTimeout(renameTimer);renameTarget=null;}
+app.addEventListener('pointerdown',e=>{
+  cancelRename();suppressRename=false;
+  const el=e.target.closest('[data-rename]');
+  if(!el||e.button!==0||!e.isPrimary)return;
+  renameTarget=el;renameX=e.clientX;renameY=e.clientY;
+  renameTimer=setTimeout(()=>{if(renameTarget===el){suppressRename=true;cancelRename();renameTask(el);}},550);
+});
+app.addEventListener('pointermove',e=>{if(renameTarget&&Math.hypot(e.clientX-renameX,e.clientY-renameY)>10)cancelRename();});
+window.addEventListener('pointerup',cancelRename);
+window.addEventListener('pointercancel',cancelRename);
+app.addEventListener('contextmenu',e=>{const el=e.target.closest('[data-rename]');if(!el)return;e.preventDefault();cancelRename();if(!suppressRename){suppressRename=true;renameTask(el);}});
+document.addEventListener('click',e=>{if(suppressRename&&e.target.closest('[data-rename]')){e.preventDefault();e.stopImmediatePropagation();suppressRename=false;}},true);
+app.addEventListener('keydown',e=>{if(e.target.matches('[data-go="today"][role="button"]')&&['Enter',' '].includes(e.key)){e.preventDefault();go('today');}});
 let holdTimer, holdTarget, holdX, holdY, suppressTile;
 function cancelHold() { clearTimeout(holdTimer); holdTarget = null; }
 function hideProjectX() { app.querySelectorAll('.project-x').forEach(x => x.hidden = true); }
@@ -279,7 +303,7 @@ document.addEventListener('click', event => {
 }, true);
 
 document.addEventListener('click', event => {
-  const button = event.target.closest('button');
+  const button = event.target.closest('button, [data-go]');
   if (!button) return;
   if (button.dataset.go) go(button.dataset.go);
   else if (button.dataset.deleteProject !== undefined) {
