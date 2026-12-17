@@ -298,19 +298,24 @@ function clearTaskDrag(commit=false){
  if(from<0||to<0)return;order.splice(from,1);order.splice(to,0,a.id);
  if(save({...state,routine:{...state.routine,taskOrder:order}}))render();
 }
-app.addEventListener('pointerdown',e=>{
+function beginTaskDrag(e){
  const row=e.target.closest('[data-drag-task]');if(!row||e.target.closest('button,input')||e.button!==0||day<0)return;
  if(taskDrag)clearTaskDrag();
  const list=dailyTasks(day),index=list.findIndex(t=>t.id===row.dataset.dragTask);
  if(!sameRank(list[index],list[index-1])&&!sameRank(list[index],list[index+1]))return;
  const rows=[...row.parentElement.querySelectorAll('[data-drag-task]')],rect=row.getBoundingClientRect();
- const d={row,rows,index,target:index,id:row.dataset.dragTask,x:e.clientX,y:e.clientY,offset:e.clientY-rect.top,pointer:e.pointerId,active:false};taskDrag=d;
- d.timer=setTimeout(()=>{if(taskDrag!==d)return;d.active=true;d.ghost=row.cloneNode(true);d.ghost.removeAttribute('data-drag-task');d.ghost.classList.add('task-ghost');d.ghost.setAttribute('aria-hidden','true');Object.assign(d.ghost.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px'});document.body.append(d.ghost);row.classList.add('drag-source');try{row.setPointerCapture(d.pointer);}catch{}},350);
-});
-window.addEventListener('pointermove',e=>{const d=taskDrag;if(!d||e.pointerId!==d.pointer)return;if(!d.active){if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>10)clearTaskDrag();return;}e.preventDefault();d.ghost.style.top=(e.clientY-d.offset)+'px';const list=dailyTasks(day);let target=d.index,best=Infinity;d.rows.forEach((row,i)=>{if(i!==d.index&&!sameRank(list[d.index],list[i]))return;const r=row.getBoundingClientRect(),dist=Math.abs(e.clientY-(r.top+r.height/2));if(dist<best){best=dist;target=i;}});d.target=target;d.rows.forEach((r,i)=>r.classList.toggle('drag-target',i===target&&i!==d.index));},{passive:false});
-window.addEventListener('pointerup',e=>{if(taskDrag?.pointer===e.pointerId)clearTaskDrag(true);});
+ const d={row,rows,index,target:index,id:row.dataset.dragTask,x:e.clientX,y:e.clientY,offset:e.clientY-rect.top,pointer:e.pointerId,active:false,touch:!!e.touch};taskDrag=d;
+ d.timer=setTimeout(()=>{if(taskDrag!==d)return;d.active=true;d.ghost=row.cloneNode(true);d.ghost.removeAttribute('data-drag-task');d.ghost.classList.add('task-ghost');d.ghost.setAttribute('aria-hidden','true');Object.assign(d.ghost.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px'});document.body.append(d.ghost);row.classList.add('drag-source');if(!d.touch)try{row.setPointerCapture(d.pointer);}catch{}},350);
+}
+function moveTaskDrag(e){const d=taskDrag;if(!d||e.pointerId!==d.pointer)return;if(!d.active){if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>10)clearTaskDrag();return;}e.preventDefault();d.ghost.style.top=(e.clientY-d.offset)+'px';const list=dailyTasks(day);let target=d.index,best=Infinity;d.rows.forEach((row,i)=>{if(i!==d.index&&!sameRank(list[d.index],list[i]))return;const r=row.getBoundingClientRect(),dist=Math.abs(e.clientY-(r.top+r.height/2));if(dist<best){best=dist;target=i;}});d.target=target;d.rows.forEach((r,i)=>r.classList.toggle('drag-target',i===target&&i!==d.index));}
+window.addEventListener('pointerup',e=>{if(!taskDrag?.touch&&taskDrag?.pointer===e.pointerId)clearTaskDrag(true);});
 window.addEventListener('pointercancel',e=>{if(taskDrag?.pointer===e.pointerId)clearTaskDrag();});
-app.addEventListener('touchmove',e=>{if(taskDrag?.active&&e.cancelable)e.preventDefault();},{passive:false});
+app.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')beginTaskDrag(e);});
+window.addEventListener('pointermove',e=>{if(!taskDrag?.touch)moveTaskDrag(e);},{passive:false});
+app.addEventListener('touchstart',e=>{if(e.touches.length!==1){clearTaskDrag();return;}const t=e.changedTouches[0];beginTaskDrag({target:e.target,button:0,clientX:t.clientX,clientY:t.clientY,pointerId:t.identifier,touch:true});},{passive:true});
+app.addEventListener('touchmove',e=>{const d=taskDrag;if(!d?.touch)return;const t=Array.from(e.changedTouches).find(t=>t.identifier===d.pointer);if(!t)return;if(!e.cancelable){clearTaskDrag();return;}moveTaskDrag({pointerId:t.identifier,clientX:t.clientX,clientY:t.clientY,preventDefault:()=>e.preventDefault()});},{passive:false});
+app.addEventListener('touchend',e=>{if(taskDrag?.touch&&Array.from(e.changedTouches).some(t=>t.identifier===taskDrag.pointer)){if(taskDrag.active&&e.cancelable)e.preventDefault();clearTaskDrag(true);}},{passive:false});
+app.addEventListener('touchcancel',()=>{if(taskDrag?.touch)clearTaskDrag();});
 app.addEventListener('click',e=>{if(Date.now()<dragClickUntil&&e.target.closest('.top-task')){e.preventDefault();e.stopImmediatePropagation();}},true);
 app.addEventListener('contextmenu',e=>{if(e.target.closest('[data-drag-task]'))e.preventDefault();});
 function topTasks() {
