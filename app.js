@@ -146,7 +146,7 @@ function scheduled(index) {
  return {id:'r'+n+'-'+pick.id+'-'+variant, sport:pick, plan:plans[variant]||['',''], n};
 }
 function routinePage(){
- return header('Routine')+'<h2>Training</h2>'+sports.map(s=>'<div class="panel"><div class="row"><h2>'+s.name+'</h2><button class="rating-button level-'+state.routine.priorities[s.id]+'" data-sport="'+s.id+'">'+levelNames[state.routine.priorities[s.id]]+' ⌄</button></div>'+(state.routine.variants[s.id]||s.plans).map((p,i)=>'<details data-variant="'+s.id+':'+i+'"><summary>'+escapeHtml(p[0])+'</summary><p>'+escapeHtml(p[1]||'')+'</p></details>').join('')+((state.routine.variants[s.id]||s.plans).length<5?'<button class="variant-add" data-add-variant="'+s.id+'" aria-label="Variation hinzufügen">＋</button>':'')+'</div>').join('')+'<h2>Ernährung</h2><p class="muted">Deine Mahlzeiten-Kombinationen wechseln im Tagesplan.</p>'+state.routine.meals.map((m,i)=>'<div class="panel">'+m.map(escapeHtml).join(' · ')+'<button data-remove-meal="'+i+'">Entfernen</button></div>').join('')+'<form class="panel" data-form="meal"><label>Frühstück<input name="name" required></label><label>Mittagessen<input name="lunch" required></label><label>Abendessen<input name="dinner" required></label><button>Menü hinzufügen</button></form>';
+ return header('Routine')+'<h2>Training</h2>'+sports.map(s=>'<div class="panel"><div class="row"><h2>'+s.name+'</h2><button class="rating-button level-'+state.routine.priorities[s.id]+'" data-sport="'+s.id+'">'+levelNames[state.routine.priorities[s.id]]+' ⌄</button></div>'+(state.routine.variants[s.id]||s.plans).map((p,i)=>'<details data-variant="'+s.id+':'+i+'"><summary>'+escapeHtml(p[0])+'</summary><p>'+escapeHtml(p[1]||'')+'</p></details>').join('')+((state.routine.variants[s.id]||s.plans).length<5?'<button class="variant-add" data-add-variant="'+s.id+'" aria-label="Variation hinzufügen">＋</button>':'')+'</div>').join('')+'<h2>Ernährung</h2><p class="muted">Deine Mahlzeiten-Kombinationen wechseln im Tagesplan.</p>'+state.routine.meals.map((m,i)=>'<div class="panel meal-card">'+m.map(escapeHtml).join(' · ')+'<button class="meal-remove" data-remove-meal="'+i+'">Entfernen</button></div>').join('')+'<form class="panel" data-form="meal"><label>Frühstück<input name="name" required></label><label>Mittagessen<input name="lunch" required></label><label>Abendessen<input name="dinner" required></label><button>Menü hinzufügen</button></form>';
 }
 function checklistItem(id, title) {
   return `<label><input type="checkbox" data-check="${escapeHtml(id)}" ${state.checks[checkKey(id)] ? 'checked' : ''}><span>${escapeHtml(title)}</span></label>`;
@@ -158,7 +158,7 @@ function tile(destination, title, done, total, primary = false) {
     <progress value="${done}" max="${total || 1}"></progress></button>`;
 }
 
-const header = title => `<div class="row"><h1>${escapeHtml(title)}</h1><button data-go="home">← Start</button></div>`;
+const header = title => `<div class="row"><h1>${escapeHtml(title)}</h1><button class="home-back" data-go="home">← Home</button></div>`;
 
 
 function home() {
