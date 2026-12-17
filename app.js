@@ -155,7 +155,7 @@ function rankedTasks() {
     .sort((a,b)=>(b.priority*b.urgency-a.priority*a.urgency)||(b.priority-a.priority)||(b.urgency-a.urgency));
 }
 function ratings(task,name) {
-  return '<div class="ratings">'+['priority','urgency'].map(k=>`<label class="rating-label">${k==='priority'?'Priorität':'Dringlichkeit'}<select data-rating="${k}" data-project="${escapeHtml(name)}" data-id="${escapeHtml(task.id)}" aria-label="${k==='priority'?'Priorität':'Dringlichkeit'}"><option value="1" ${level(task[k])===1?'selected':''}>Niedrig</option><option value="2" ${level(task[k])===2?'selected':''}>Mittel</option><option value="3" ${level(task[k])===3?'selected':''}>Hoch</option></select></label>`).join('')+'</div>';
+  return '<div class="ratings">'+['priority','urgency'].map(k=>`<div class="rating-label">${k==='priority'?'Priorität':'Dringlichkeit'}<button type="button" class="rating-button level-${level(task[k])}" data-rate="${k}" data-project="${escapeHtml(name)}" data-id="${escapeHtml(task.id)}">${levelNames[level(task[k])]} <span aria-hidden="true">⌄</span></button></div>`).join('')+'</div>';
 }
 function topTasks() {
   const ranked=rankedTasks();
@@ -327,7 +327,21 @@ function ask(message, title='Bitte bestätigen') {
 document.addEventListener('click', async event => {
   const button = event.target.closest('button, [data-go]');
   if (!button) return;
-  if (button.dataset.go) go(button.dataset.go);
+  if(button.dataset.rate){
+    const {rate:k,project:name,id}=button.dataset;
+    const task=state.projects[name]?.find(t=>t.id===id);
+    if(!task||!['priority','urgency'].includes(k))return;
+    const dialog=document.querySelector('#rating-dialog');
+    dialog.querySelector('h2').textContent=k==='priority'?'Priorität setzen':'Dringlichkeit setzen';
+    dialog.querySelectorAll('[data-level]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.level)===level(task[k]))));
+    dialog.returnValue='';
+    dialog.addEventListener('close',()=>{
+      if(!['1','2','3'].includes(dialog.returnValue))return;
+      const tasks=state.projects[name]?.map(t=>t.id===id?{...t,[k]:Number(dialog.returnValue)}:t);
+      if(tasks&&save({...state,projects:{...state.projects,[name]:tasks}}))render();
+    },{once:true});
+    dialog.showModal();
+  } else if (button.dataset.go) go(button.dataset.go);
   else if (button.dataset.deleteProject !== undefined) {
     const name = button.dataset.deleteProject;
     if (!Object.hasOwn(state.projects, name)) return;
