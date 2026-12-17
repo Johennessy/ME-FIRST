@@ -23,7 +23,7 @@ function normalizeRoutine(value, plan) {
  const base=defaultRoutine();
  for(const s of sports) base.priorities[s.id]=level(value?.priorities?.[s.id]);
  base.meals=Array.isArray(value?.meals)&&value.meals.every(isTextList)&&value.meals.every(m=>m.length===3)?value.meals:plan.meals.filter(m=>m.length===3);
- base.variants=Object.fromEntries(sports.filter(s=>Array.isArray(value?.variants?.[s.id])&&value.variants[s.id].length===3&&value.variants[s.id].every(p=>isTextList(p)&&p.length===2)).map(s=>[s.id,value.variants[s.id]]));
+ base.variants=Object.fromEntries(sports.filter(s=>Array.isArray(value?.variants?.[s.id])&&value.variants[s.id].length<=5&&value.variants[s.id].every(p=>isTextList(p)&&p.length===2)).map(s=>[s.id,value.variants[s.id]]));
  base.history=isObject(value?.history)?Object.fromEntries(Object.entries(value.history).filter(([k,v])=>/^\d+$/.test(k)&&isObject(v)&&sports.some(s=>s.id===v.sport?.id)&&isTextList(v.plan)&&v.plan.length===2&&typeof v.id==='string'&&Number(k)===v.n)):{};
  return base;
 }
@@ -140,11 +140,13 @@ function scheduled(index) {
  const order=[];const counts=Object.fromEntries(sports.map(s=>[s.id,0]));
  while(order.length<pool.length){const s=sports.filter(s=>counts[s.id]<state.routine.priorities[s.id]).sort((a,b)=>(counts[a.id]/state.routine.priorities[a.id]-counts[b.id]/state.routine.priorities[b.id])||(state.routine.priorities[b.id]-state.routine.priorities[a.id]))[0];order.push(s);counts[s.id]++;}
  const pick=order[((n%order.length)+order.length)%order.length];
- const variant=((Math.floor(n/order.length)+order.slice(0,((n%order.length)+order.length)%order.length).filter(s=>s.id===pick.id).length)%3+3)%3;
- return {id:'r'+n+'-'+pick.id+'-'+variant, sport:pick, plan:(state.routine.variants[pick.id]||pick.plans)[variant], n};
+ const plans=state.routine.variants[pick.id]||pick.plans;
+ const count=plans.length;
+ const variant=count?((Math.floor(n/order.length)+order.slice(0,((n%order.length)+order.length)%order.length).filter(s=>s.id===pick.id).length)%count+count)%count:-1;
+ return {id:'r'+n+'-'+pick.id+'-'+variant, sport:pick, plan:plans[variant]||['',''], n};
 }
 function routinePage(){
- return header('Routine')+'<h2>Training</h2>'+sports.map(s=>'<div class="panel"><div class="row"><h2>'+s.name+'</h2><button class="rating-button level-'+state.routine.priorities[s.id]+'" data-sport="'+s.id+'">'+levelNames[state.routine.priorities[s.id]]+' ⌄</button></div>'+(state.routine.variants[s.id]||s.plans).map((p,i)=>'<details data-variant="'+s.id+':'+i+'"><summary>'+escapeHtml(p[0])+'</summary><p>'+escapeHtml(p[1]||'Video deiner Wahl')+'</p></details>').join('')+'</div>').join('')+'<h2>Ernährung</h2><p class="muted">Deine Mahlzeiten-Kombinationen wechseln im Tagesplan.</p>'+state.routine.meals.map((m,i)=>'<div class="panel">'+m.map(escapeHtml).join(' · ')+'<button data-remove-meal="'+i+'">Entfernen</button></div>').join('')+'<form class="panel" data-form="meal"><label>Frühstück<input name="name" required></label><label>Mittagessen<input name="lunch" required></label><label>Abendessen<input name="dinner" required></label><button>Menü hinzufügen</button></form>';
+ return header('Routine')+'<h2>Training</h2>'+sports.map(s=>'<div class="panel"><div class="row"><h2>'+s.name+'</h2><button class="rating-button level-'+state.routine.priorities[s.id]+'" data-sport="'+s.id+'">'+levelNames[state.routine.priorities[s.id]]+' ⌄</button></div>'+(state.routine.variants[s.id]||s.plans).map((p,i)=>'<details data-variant="'+s.id+':'+i+'"><summary>'+escapeHtml(p[0])+'</summary><p>'+escapeHtml(p[1]||'')+'</p></details>').join('')+((state.routine.variants[s.id]||s.plans).length<5?'<button class="variant-add" data-add-variant="'+s.id+'" aria-label="Variation hinzufügen">＋</button>':'')+'</div>').join('')+'<h2>Ernährung</h2><p class="muted">Deine Mahlzeiten-Kombinationen wechseln im Tagesplan.</p>'+state.routine.meals.map((m,i)=>'<div class="panel">'+m.map(escapeHtml).join(' · ')+'<button data-remove-meal="'+i+'">Entfernen</button></div>').join('')+'<form class="panel" data-form="meal"><label>Frühstück<input name="name" required></label><label>Mittagessen<input name="lunch" required></label><label>Abendessen<input name="dinner" required></label><button>Menü hinzufügen</button></form>';
 }
 function checklistItem(id, title) {
   return `<label><input type="checkbox" data-check="${escapeHtml(id)}" ${state.checks[checkKey(id)] ? 'checked' : ''}><span>${escapeHtml(title)}</span></label>`;
@@ -201,8 +203,8 @@ function week() {
   const selection = Array.from({length:21},(_,i)=>windowStart+i-7).map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${index === 0 ? 'Heute' : date(index)}</button>`).join('');
   const slot = ((todayIndex()+day)%7+7)%7;
   const session=scheduled(day);
-  const program={title:session.plan[0],text:session.plan[1]||'Video deiner Wahl'};
-  const training=checklistItem(session.id,session.sport.name+' · '+session.plan[0]);
+  const program=session.plan[0]?{title:session.plan[0],text:session.plan[1]}:null;
+  const training=checklistItem(session.id,session.sport.name+(session.plan[0]?' · '+session.plan[0]:''));
   const menus=state.routine.meals;
   const meals = (menus.length?menus[((session.n%menus.length)+menus.length)%menus.length]:[]).map((meal, index) =>
     `<p><small>${['Frühstück', 'Mittagessen', 'Abendessen'][index] ?? 'Weitere Mahlzeit'}</small><br>${escapeHtml(meal)}</p>`).join('');
@@ -271,11 +273,22 @@ async function requestPersistence() {
 
 let variantTimer,variantTarget,variantX,variantY,variantSuppress=false;
 function editVariant(el){
- const [id,i]=el.dataset.variant.split(':');const s=sports.find(s=>s.id===id);if(!s)return;
- const plans=state.routine.variants[id]||s.plans;const dialog=document.querySelector('#variant-dialog');
+ const [id,raw]=el.dataset.variant.split(':');const i=Number(raw);const s=sports.find(s=>s.id===id);if(!s)return;
+ const plans=state.routine.variants[id]||s.plans;const adding=i===-1;
+ if(adding?plans.length>=5:!plans[i])return;
+ const dialog=document.querySelector('#variant-dialog');
  if(dialog.open)return;
- dialog.querySelector('[name=title]').value=plans[i][0];dialog.querySelector('[name=description]').value=plans[i][1];dialog.returnValue='';
- dialog.addEventListener('close',()=>{const title=dialog.querySelector('[name=title]').value.trim();if(dialog.returnValue!=='save'||!title)return;const updated=plans.map((p,j)=>j===Number(i)?[title,dialog.querySelector('[name=description]').value.trim()]:p);if(save({...state,routine:{...state.routine,variants:{...state.routine.variants,[id]:updated}}}))render();},{once:true});dialog.showModal();
+ dialog.querySelector('h2').textContent=adding?'Variation hinzufügen':'Variation bearbeiten';
+ dialog.querySelector('[value=delete]').hidden=adding;
+ dialog.querySelector('[name=title]').value=adding?'':plans[i][0];dialog.querySelector('[name=description]').value=adding?'':plans[i][1];dialog.returnValue='';
+ dialog.addEventListener('close',async()=>{
+ const title=dialog.querySelector('[name=title]').value.trim();
+ let updated;
+ if(dialog.returnValue==='delete'&&!adding){if(!await ask('Diese Trainingsvariation löschen?','Variation löschen'))return;updated=plans.filter((_,j)=>j!==i);}
+ else if(dialog.returnValue==='save'&&title){const p=[title,dialog.querySelector('[name=description]').value.trim()];updated=adding?[...plans,p]:plans.map((old,j)=>j===i?p:old);}
+ else return;
+ if(save({...state,routine:{...state.routine,variants:{...state.routine.variants,[id]:updated}}}))render();
+ },{once:true});dialog.showModal();
 }
 function cancelVariant(){clearTimeout(variantTimer);variantTarget=null;}
 app.addEventListener('pointerdown',e=>{cancelVariant();variantSuppress=false;const el=e.target.closest('[data-variant]');if(!el||e.button!==0)return;variantTarget=el;variantX=e.clientX;variantY=e.clientY;variantTimer=setTimeout(()=>{if(variantTarget===el){variantSuppress=true;editVariant(el);cancelVariant();}},550);});
@@ -405,7 +418,8 @@ function ask(message, title='Bitte bestätigen') {
 document.addEventListener('click', async event => {
   const button = event.target.closest('button, [data-go]');
   if (!button) return;
-  if(button.dataset.sport){
+  if(button.dataset.addVariant){editVariant({dataset:{variant:button.dataset.addVariant+':-1'}});}
+ else if(button.dataset.sport){
  const id=button.dataset.sport;
  const dialog=document.querySelector('#rating-dialog');
  dialog.querySelector('h2').textContent='Trainingspriorität';
