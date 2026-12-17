@@ -719,10 +719,11 @@ app.addEventListener('change',e=>{if(e.target.dataset.secondaryCheck)saveSeconda
 let secondaryHold,secondaryStart;
 function cancelSecondaryHold(){clearTimeout(secondaryHold);secondaryStart=null;}
 function revealSecondary(row){app.querySelectorAll('[data-secondary-delete]').forEach(b=>b.hidden=b.parentElement!==row);}
-app.addEventListener('pointerdown',e=>{cancelSecondaryHold();const row=e.target.closest('[data-secondary-row]');if(!row||e.target.closest('input,button'))return;secondaryStart=[e.clientX,e.clientY];secondaryHold=setTimeout(()=>revealSecondary(row),500);});
+function editSecondary(row){const id=row.dataset.secondaryRow,t=secondaryTasks(day).find(t=>t.id===id);if(!t)return;const d=document.querySelector('#secondary-dialog');if(d.open)return;const input=d.querySelector('input');input.value=t.t;d.returnValue='';d.addEventListener('close',async()=>{if(d.returnValue==='save'&&input.value.trim())saveSecondary(secondaryTasks(day).map(x=>x.id===id?{...x,t:input.value.trim()}:x));else if(d.returnValue==='delete'&&await ask('Diese Aufgabe löschen?','Aufgabe löschen'))saveSecondary(secondaryTasks(day).filter(x=>x.id!==id));},{once:true});d.showModal();}
+app.addEventListener('pointerdown',e=>{cancelSecondaryHold();const row=e.target.closest('[data-secondary-row]');if(!row||e.target.closest('input,button'))return;secondaryStart=[e.clientX,e.clientY];secondaryHold=setTimeout(()=>editSecondary(row),500);});
 app.addEventListener('pointermove',e=>{if(secondaryStart&&Math.hypot(e.clientX-secondaryStart[0],e.clientY-secondaryStart[1])>10)cancelSecondaryHold();});
 window.addEventListener('pointerup',cancelSecondaryHold);window.addEventListener('pointercancel',cancelSecondaryHold);
-app.addEventListener('contextmenu',e=>{const row=e.target.closest('[data-secondary-row]');if(row){e.preventDefault();revealSecondary(row);}});
+app.addEventListener('contextmenu',e=>{const row=e.target.closest('[data-secondary-row]');if(row){e.preventDefault();editSecondary(row);}});
 app.addEventListener('click',e=>{const b=e.target.closest('[data-secondary-delete]');if(b){saveSecondary(secondaryTasks(day).filter(t=>t.id!==b.dataset.secondaryDelete));}else if(!e.target.closest('[data-secondary-row]'))revealSecondary(null);});
 
  document.querySelectorAll('dialog').forEach(dialog=>dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close('cancel');}));
