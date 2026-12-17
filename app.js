@@ -369,10 +369,12 @@ function render() {
 }
 
 function exportBackup() {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], {type: 'application/json'}));
+  const exportedAt = new Date();
+  const url = URL.createObjectURL(new Blob([JSON.stringify({...state,exportedAt:exportedAt.toISOString()}, null, 2)], {type: 'application/json'}));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'my-coach-backup.json';
+  const stamp = [exportedAt.getFullYear(),String(exportedAt.getMonth()+1).padStart(2,'0'),String(exportedAt.getDate()).padStart(2,'0')].join('-')+'_'+[exportedAt.getHours(),exportedAt.getMinutes(),exportedAt.getSeconds()].map(n=>String(n).padStart(2,'0')).join('-');
+  link.download = 'My-Coach-Backup_'+stamp+'.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
