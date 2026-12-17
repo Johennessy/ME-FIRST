@@ -167,16 +167,13 @@ const header = title => `<div class="row"><h1>${escapeHtml(title)}</h1><button c
 
 function dayNumber(index){const d=new Date();d.setDate(d.getDate()+index);return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);}
 function dailyTasks(index){
- const n=dayNumber(index), stored=state.routine.dailyTasks[n]||[];
- const current=stored.map(t=>{const live=state.projects[t.name]?.find(x=>x.id===t.id);return live?{...live,name:t.name}:t;});
- if(index<0)return current;
- const completed=current.filter(t=>t.done);
- const todayStored=state.routine.dailyTasks[dayNumber(0)]||[];
- const todayDone=todayStored.filter(t=>state.projects[t.name]?.find(x=>x.id===t.id)?.done??t.done).length;
+ const today=dayNumber(0);
+ const completedFor=n=>(state.routine.dailyTasks[n]||[]).map(t=>{const live=state.projects[t.name]?.find(x=>x.id===t.id);return live?{...live,name:t.name}:t;}).filter(t=>t.done);
+ if(index<0)return completedFor(today+index);
  const ranked=rankedTasks();
- const capacity=Math.max(0,3-todayDone);
- if(index===0)return [...completed,...ranked.slice(0,Math.max(0,3-completed.length))];
- const offset=capacity+(index-1)*3;
+ let offset=0;
+ for(let i=0;i<index;i++)offset+=Math.max(0,3-completedFor(today+i).length);
+ const completed=completedFor(today+index);
  return [...completed,...ranked.slice(offset,offset+Math.max(0,3-completed.length))];
 }
 function ensureDaily(){
@@ -548,7 +545,7 @@ app.addEventListener('change', async event => {
   } else if (field.dataset.task !== undefined) {
     const name = field.dataset.project ?? page.slice(8);
     const tasks = state.projects[name].map(task => task.id === field.dataset.task ? {...task, done: field.checked} : task);
-    const dailyTasks=Object.fromEntries(Object.entries(state.routine.dailyTasks).map(([k,ts])=>[k,ts.filter(t=>t.name!==name||t.id!==field.dataset.task||Number(k)===dayNumber(page==='today'?day:0)).map(t=>t.name===name&&t.id===field.dataset.task?{...t,done:field.checked}:t)]));
+    const dailyTasks=Object.fromEntries(Object.entries(state.routine.dailyTasks).map(([k,ts])=>[k,ts.filter(t=>t.name!==name||t.id!==field.dataset.task||field.checked&&Number(k)===dayNumber(page==='today'?day:0)).map(t=>t.name===name&&t.id===field.dataset.task?{...t,done:true}:t)]));
     next = {...state, projects: {...state.projects, [name]: tasks},routine:{...state.routine,dailyTasks}};
   } else if (field.id === 'start' && field.value && field.validity.valid) {
     next = {...state, start: monday(field.value)};
