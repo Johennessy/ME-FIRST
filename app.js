@@ -18,7 +18,7 @@ function monday(value = new Date()) {
 const level = v => [1,2,3].includes(v) ? v : 2;
 const todayIndex = () => (new Date().getDay()+6)%7;
 const sports = [{"id":"swim","name":"Schwimmen","plans":[["Technik · 1.600 m","400 m locker, 8 × 50 m Technik, 6 × 100 m locker bis mittel, 200 m ausschwimmen."],["Ausdauer · 2.500 m","400 m einschwimmen, 10 × 100 m in kontrolliertem Tempo, 4 × 200 m locker, 300 m ausschwimmen."],["Intervalle · 2.000 m","400 m locker, 12 × 100 m zügig mit ausreichender Pause, 8 × 50 m locker."]]},{"id":"gym","name":"Barn Gym","plans":[["Oberkörper","Klimmzüge, Liegestütze, Rudern, Dips: je 3 Sätze, sauber und mit Reserve."],["Unterkörper","Kniebeugen, Ausfallschritte, Hüftheben, Wadenheben: je 3 Sätze."],["Ganzkörper","Kniebeugen, Klimmzüge, Liegestütze, Plank: je 3 Sätze."]]},{"id":"yoga","name":"Yoga","plans":[["Yoga · Video 1",""],["Yoga · Video 2",""],["Yoga · Video 3",""]]},{"id":"run","name":"Laufen","plans":[["Locker","25–35 Minuten im Gesprächstempo."],["Ausdauer","40 Minuten locker, bei Bedarf kürzer."],["Intervalle","10 Minuten locker, 4 × 2 Minuten zügig mit 2 Minuten locker, 10 Minuten auslaufen."]]}];
-const defaultRoutine = () => ({priorities:Object.fromEntries(sports.map(s=>[s.id,2])), meals:[], variants:{}, history:{}, dailyTasks:{}, moves:[], activities:sports.map(s=>({...s}))});
+const defaultRoutine = () => ({priorities:Object.fromEntries(sports.map(s=>[s.id,2])), meals:[], variants:{}, history:{}, dailyTasks:{}, dailySport:{}, yogaRestored:true, moves:[], activities:sports.map(s=>({...s}))});
 function normalizeRoutine(value, plan) {
  const base=defaultRoutine();
  if(Array.isArray(value?.activities))base.activities=value.activities.filter(s=>isObject(s)&&typeof s.id==='string'&&/^[a-zA-Z0-9-]+$/.test(s.id)&&typeof s.name==='string'&&Array.isArray(s.plans)&&s.plans.length<=5&&s.plans.every(p=>isTextList(p)&&p.length===2));
@@ -29,6 +29,9 @@ function normalizeRoutine(value, plan) {
  base.dailyTasks=isObject(value?.dailyTasks)?Object.fromEntries(Object.entries(value.dailyTasks).filter(([k,v])=>/^\d+$/.test(k)&&Array.isArray(v)&&v.every(t=>isObject(t)&&typeof t.id==='string'&&typeof t.name==='string'&&typeof t.t==='string'))):{};
  base.moves=Array.isArray(value?.moves)?value.moves.filter(m=>isObject(m)&&typeof m.id==='string'&&Number.isInteger(m.target)&&Number.isInteger(m.origin)):[];
  if(Number.isInteger(value?.dailyCapacity?.date)&&Number.isInteger(value?.dailyCapacity?.count)&&value.dailyCapacity.count>=0)base.dailyCapacity=value.dailyCapacity;
+ base.dailySport=isObject(value?.dailySport)?value.dailySport:{};
+ if(!value?.yogaRestored&&!base.activities.some(s=>s.id==='yoga'||s.name.toLowerCase()==='yoga')){base.activities.push({id:'yoga',name:'Yoga',plans:[]});base.priorities.yoga=2;}
+ base.yogaRestored=true;
  return base;
 }
 function emptyState() {
@@ -198,10 +201,35 @@ function ensureDaily(){
  const n=dayNumber(day),tasks=dailyTasks(day);
  if(JSON.stringify(state.routine.dailyTasks[n])!==JSON.stringify(tasks))save({...state,routine:{...state.routine,dailyTasks:{...state.routine.dailyTasks,[n]:tasks}}});
 }
-function dayProgress(index){const n=dayNumber(index),session=scheduled(index),tasks=dailyTasks(index);const menus=state.routine.meals;const meals=menus.length?menus[((n%menus.length)+menus.length)%menus.length]:[];const d=new Date();d.setDate(d.getDate()+index);const slot=((todayIndex()+index)%7+7)%7;const ids=meals.map((_,i)=>'routine:meal-'+n+'-'+i);ids.push(monday(d)+':s'+slot);if(session.sport.id!=='none')ids.push('routine:'+session.id);const done=tasks.filter(t=>t.done).length+ids.filter(id=>state.checks[id]).length;return {done,total:tasks.length+ids.length};}
+function dailySessions(index){
+ const n=dayNumber(index),s=scheduled(index),custom=state.routine.dailySport?.[n]||{};
+ return [...(s.sport.id!=='none'&&!custom.removed?.includes(s.id)?[s]:[]),...(custom.extra||[])];
+}
+function editDailySport(id){
+ const n=dayNumber(day),session=dailySessions(day).find(s=>s.id===id);
+ const dialog=document.querySelector('#daily-sport-dialog');if(dialog.open)return;
+ const select=dialog.querySelector('select'),input=dialog.querySelector('input');
+ dialog.querySelector('h2').textContent=session?'Training entfernen':'Training hinzufügen';
+ select.innerHTML='<option value="">Eigene Aktivität</option>'+state.routine.activities.map(s=>'<option value="'+escapeHtml(s.id)+'">'+escapeHtml(s.name)+'</option>').join('');
+ select.hidden=!!session;input.hidden=!!session;input.value='';dialog.querySelector('[data-session-name]').textContent=session?session.sport.name:'';
+ dialog.querySelector('[value=delete]').hidden=!session;dialog.querySelector('[value=save]').hidden=!!session;dialog.returnValue='';
+ dialog.addEventListener('close',()=>{const dailySport={...state.routine.dailySport};const old=dailySport[n]||{};let extra=[...(old.extra||[])],removed=[...(old.removed||[])];
+ if(dialog.returnValue==='delete'&&session){extra=extra.filter(s=>s.id!==id);removed.push(id);}
+ else if(dialog.returnValue==='save'&&!session){const sport=state.routine.activities.find(s=>s.id===select.value)||{id:'custom',name:input.value.trim()};if(!sport.name)return;extra.push({id:'r'+n+'-extra-'+crypto.randomUUID(),sport:{id:sport.id,name:sport.name},plan:['',''],n});}
+ else return;dailySport[n]={extra,removed};if(save({...state,routine:{...state.routine,dailySport}}))render();
+ },{once:true});dialog.showModal();
+}
+let sportHold,sportTarget,sportX,sportY;
+function cancelSportHold(){clearTimeout(sportHold);sportTarget=null;}
+app.addEventListener('pointerdown',e=>{cancelSportHold();const el=e.target.closest('[data-daily-sport]');if(!el||e.target.closest('input')||e.button!==0)return;sportTarget=el;sportX=e.clientX;sportY=e.clientY;sportHold=setTimeout(()=>{if(sportTarget===el){cancelSportHold();editDailySport(el.dataset.dailySport);}},550);});
+app.addEventListener('pointermove',e=>{if(sportTarget&&Math.hypot(e.clientX-sportX,e.clientY-sportY)>10)cancelSportHold();});
+window.addEventListener('pointerup',cancelSportHold);window.addEventListener('pointercancel',cancelSportHold);
+app.addEventListener('contextmenu',e=>{const el=e.target.closest('[data-daily-sport]');if(el){e.preventDefault();cancelSportHold();editDailySport(el.dataset.dailySport);}});
+app.addEventListener('click',e=>{if(e.target.closest('[data-add-daily-sport]'))editDailySport(null);});
+function dayProgress(index){const n=dayNumber(index),session=scheduled(index),tasks=dailyTasks(index);const menus=state.routine.meals;const meals=menus.length?menus[((n%menus.length)+menus.length)%menus.length]:[];const d=new Date();d.setDate(d.getDate()+index);const slot=((todayIndex()+index)%7+7)%7;const ids=meals.map((_,i)=>'routine:meal-'+n+'-'+i);ids.push(monday(d)+':s'+slot);ids.push(...dailySessions(index).map(s=>'routine:'+s.id));const done=tasks.filter(t=>t.done).length+ids.filter(id=>state.checks[id]).length;return {done,total:tasks.length+ids.length};}
 function progressPanel(index){const p=dayProgress(index);return `<div class="panel daily-progress"><small>${date(index)}</small><h2>${Math.round(p.done/Math.max(1,p.total)*100)} %</h2><progress value="${p.done}" max="${p.total||1}"></progress><p>${p.done}/${p.total} Tagespunkte erledigt</p></div>`;}
 function home() {
-  const training = weekdays.map(index=>scheduled(index)).filter(s=>s.sport.id!=='none').map(s=>s.id);
+  const training = weekdays.flatMap(index=>dailySessions(index)).map(s=>s.id);
   const nutrition = weekdays.map(index => 's' + index);
   const completed = ids => ids.filter(id => state.checks[checkKey(id)]).length;
   const trainingDone = completed(training);
@@ -244,14 +272,14 @@ function week() {
   const slot = ((todayIndex()+day)%7+7)%7;
   const session=scheduled(day);
   const program=session.plan[0]?{title:session.plan[0],text:session.plan[1]}:null;
-  const training=session.sport.id==='none'?'':checklistItem(session.id,session.sport.name+(session.plan[0]?' · '+session.plan[0]:''));
+  const training=dailySessions(day).map(s=>'<div class="daily-sport" data-daily-sport="'+escapeHtml(s.id)+'">'+checklistItem(s.id,s.sport.name+(s.plan[0]?' · '+s.plan[0]:''))+(s.plan[0]?'<details><summary>'+escapeHtml(s.plan[0])+'</summary><p class="program">'+escapeHtml(s.plan[1])+'</p></details>':'')+'</div>').join('');
   const menus=state.routine.meals;
   const meals = (menus.length?menus[((session.n%menus.length)+menus.length)%menus.length]:[]).map((meal, index) =>
     `<div class="meal-check">${checklistItem('meal-'+session.n+'-'+index,(['Frühstück','Mittagessen','Abendessen'][index]||'Mahlzeit')+' · '+meal)}</div>`).join('');
   return header({today: 'Tagesplan', training: 'Training', food: 'Ernährung'}[page]) + `<div class="timeline-viewport" data-swipe-week><div class="timeline-track">${selection}</div></div><p class="muted">${date(day)}</p>`
     + (page === 'today' ? progressPanel(day)+topTasks() : '')
     + (page === 'food' ? '' : `<div class="panel"><h2>Training</h2>${training || '<p>Für diesen Tag ist kein Training hinterlegt.</p>'}
-      ${program ? `<details><summary>${escapeHtml(program.title)}</summary><p class="program">${escapeHtml(program.text)}</p></details>` : ''}</div>`)
+      ${page==='today'?'<button class="variant-add" data-add-daily-sport aria-label="Training hinzufügen">＋</button>':''}</div>`)
     + (page === 'training' ? '' : `<div class="panel"><h2>Ernährung</h2>${meals || '<p>Für diesen Tag sind keine Mahlzeiten hinterlegt.</p>'}
       ${checklistItem('s' + slot, 'Kein zugesetzter Zucker')}<p><button data-go="shop">Einkaufsliste →</button></p></div>`);
 }
