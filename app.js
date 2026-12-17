@@ -18,7 +18,7 @@ function monday(value = new Date()) {
 const level = v => [1,2,3].includes(v) ? v : 2;
 const todayIndex = () => (new Date().getDay()+6)%7;
 const sports = [{"id":"swim","name":"Schwimmen","plans":[["Technik · 1.600 m","400 m locker, 8 × 50 m Technik, 6 × 100 m locker bis mittel, 200 m ausschwimmen."],["Ausdauer · 2.500 m","400 m einschwimmen, 10 × 100 m in kontrolliertem Tempo, 4 × 200 m locker, 300 m ausschwimmen."],["Intervalle · 2.000 m","400 m locker, 12 × 100 m zügig mit ausreichender Pause, 8 × 50 m locker."]]},{"id":"gym","name":"Barn Gym","plans":[["Oberkörper","Klimmzüge, Liegestütze, Rudern, Dips: je 3 Sätze, sauber und mit Reserve."],["Unterkörper","Kniebeugen, Ausfallschritte, Hüftheben, Wadenheben: je 3 Sätze."],["Ganzkörper","Kniebeugen, Klimmzüge, Liegestütze, Plank: je 3 Sätze."]]},{"id":"yoga","name":"Yoga","plans":[["Yoga · Video 1",""],["Yoga · Video 2",""],["Yoga · Video 3",""]]},{"id":"run","name":"Laufen","plans":[["Locker","25–35 Minuten im Gesprächstempo."],["Ausdauer","40 Minuten locker, bei Bedarf kürzer."],["Intervalle","10 Minuten locker, 4 × 2 Minuten zügig mit 2 Minuten locker, 10 Minuten auslaufen."]]}];
-const defaultRoutine = () => ({priorities:Object.fromEntries(sports.map(s=>[s.id,2])), meals:[], variants:{}, history:{}, activities:sports.map(s=>({...s}))});
+const defaultRoutine = () => ({priorities:Object.fromEntries(sports.map(s=>[s.id,2])), meals:[], variants:{}, history:{}, dailyTasks:{}, activities:sports.map(s=>({...s}))});
 function normalizeRoutine(value, plan) {
  const base=defaultRoutine();
  if(Array.isArray(value?.activities))base.activities=value.activities.filter(s=>isObject(s)&&typeof s.id==='string'&&/^[a-zA-Z0-9-]+$/.test(s.id)&&typeof s.name==='string'&&Array.isArray(s.plans)&&s.plans.length<=5&&s.plans.every(p=>isTextList(p)&&p.length===2));
@@ -26,6 +26,7 @@ function normalizeRoutine(value, plan) {
  base.meals=Array.isArray(value?.meals)&&value.meals.every(isTextList)&&value.meals.every(m=>m.length===3)?value.meals:plan.meals.filter(m=>m.length===3);
  base.variants=Object.fromEntries(base.activities.filter(s=>Array.isArray(value?.variants?.[s.id])&&value.variants[s.id].length<=5&&value.variants[s.id].every(p=>isTextList(p)&&p.length===2)).map(s=>[s.id,value.variants[s.id]]));
  base.history=isObject(value?.history)?Object.fromEntries(Object.entries(value.history).filter(([k,v])=>/^\d+$/.test(k)&&isObject(v)&&typeof v.sport?.id==='string'&&typeof v.sport?.name==='string'&&isTextList(v.plan)&&v.plan.length===2&&typeof v.id==='string'&&Number(k)===v.n)):{};
+ base.dailyTasks=isObject(value?.dailyTasks)?Object.fromEntries(Object.entries(value.dailyTasks).filter(([k,v])=>/^\d+$/.test(k)&&Array.isArray(v)&&v.every(t=>isObject(t)&&typeof t.id==='string'&&typeof t.name==='string'&&typeof t.t==='string'))):{};
  return base;
 }
 function emptyState() {
@@ -126,7 +127,7 @@ function date(index) {
 }
 
 const checkKey = id => {
-  if (id.startsWith('r')) return 'routine:'+id;
+  if (id.startsWith('r')||id.startsWith('meal-')) return 'routine:'+id;
   if (id.startsWith('g')) return state.start + ':' + id;
   const d = new Date();
   if (['today','training','food'].includes(page)) d.setDate(d.getDate()+day);
@@ -164,6 +165,11 @@ function tile(destination, title, done, total, primary = false) {
 const header = title => `<div class="row"><h1>${escapeHtml(title)}</h1><button class="home-back" data-go="home">← Home</button></div>`;
 
 
+function dayNumber(index){const d=new Date();d.setDate(d.getDate()+index);return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);}
+function dailyTasks(index){const n=dayNumber(index);const stored=state.routine.dailyTasks[n];if(stored)return stored.map(t=>({...t,done:state.projects[t.name]?.find(x=>x.id===t.id)?.done??t.done}));if(index<0)return [];const assigned=new Set(Object.values(state.routine.dailyTasks).flatMap(ts=>ts.map(t=>t.name+'\u0001'+t.id)));return rankedTasks().filter(t=>!assigned.has(t.name+'\u0001'+t.id)).slice(index*3,index*3+3);}
+function ensureDaily(){if(page!=='today'||day<0)return;const n=dayNumber(day);if(!state.routine.dailyTasks[n])save({...state,routine:{...state.routine,dailyTasks:{...state.routine.dailyTasks,[n]:dailyTasks(day)}}});}
+function dayProgress(index){const n=dayNumber(index),session=scheduled(index),tasks=dailyTasks(index);const menus=state.routine.meals;const meals=menus.length?menus[((n%menus.length)+menus.length)%menus.length]:[];const d=new Date();d.setDate(d.getDate()+index);const slot=((todayIndex()+index)%7+7)%7;const ids=meals.map((_,i)=>'routine:meal-'+n+'-'+i);ids.push(monday(d)+':s'+slot);if(session.sport.id!=='none')ids.push('routine:'+session.id);const done=tasks.filter(t=>t.done).length+ids.filter(id=>state.checks[id]).length;return {done,total:tasks.length+ids.length};}
+function progressPanel(index){const p=dayProgress(index);return `<div class="panel daily-progress"><small>${date(index)}</small><h2>${Math.round(p.done/Math.max(1,p.total)*100)} %</h2><progress value="${p.done}" max="${p.total||1}"></progress><p>${p.done}/${p.total} Tagespunkte erledigt</p></div>`;}
 function home() {
   const training = weekdays.map(index=>scheduled(index)).filter(s=>s.sport.id!=='none').map(s=>s.id);
   const nutrition = weekdays.map(index => 's' + index);
@@ -171,11 +177,12 @@ function home() {
   const trainingDone = completed(training);
   const foodDone = completed(nutrition);
   const total = training.length + nutrition.length;
+  const daily=dayProgress(0);
   return `<h1>ME FIRST</h1>
-    <div class="panel" data-go="today" role="button" tabindex="0" style="cursor:pointer"><small>${date(0)} – ${date(6)}</small>
-      <h2>${Math.round((trainingDone + foodDone) / total * 100)} %</h2>
-      <progress value="${trainingDone + foodDone}" max="${total}"></progress>
-      <p>${trainingDone}/${training.length} Trainingseinheiten · ${foodDone}/7 Tage ohne zugesetzten Zucker</p>
+    <div class="panel" data-go="today" role="button" tabindex="0" style="cursor:pointer"><small>${date(0)}</small>
+      <h2>${Math.round(daily.done / Math.max(1,daily.total) * 100)} %</h2>
+      <progress value="${daily.done}" max="${daily.total||1}"></progress>
+      <p>${daily.done}/${daily.total} Tagespunkte erledigt</p>
       <div class="day-link"><strong>Tagesplan</strong><span aria-hidden="true">→</span></div></div>
     <h2>Persönliche Prioritäten</h2>
     <div class="grid">${tile('training', 'Training', trainingDone, training.length, true)}
@@ -198,9 +205,9 @@ function ratings(task,name) {
 function topTasks() {
   const ranked=rankedTasks();
   const offset=day;
-  const top=offset<0?[]:ranked.slice(offset*3,offset*3+3);
+  const top=dailyTasks(offset);
   const matrix='<details><summary>Prioritätenliste anzeigen</summary><table class="matrix"><thead><tr><th>P / D</th><th>Niedrig</th><th>Mittel</th><th>Hoch</th></tr></thead><tbody>'+[3,2,1].map(p=>'<tr><th>'+levelNames[p]+'</th>'+[1,2,3].map(d=>'<td>'+ranked.filter(t=>t.priority===p&&t.urgency===d).length+'</td>').join('')+'</tr>').join('')+'</tbody></table><small>Priorität × Dringlichkeit · Anzahl offener Aufgaben</small></details>';
-  return '<div class="panel"><h2>Top 3 · Prioritäten</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}"><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
+  return '<div class="panel"><h2>Top 3 · Prioritäten</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}" ${t.done?'checked':''} ${state.projects[t.name]?.some(x=>x.id===t.id)?'':'disabled'}><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
 }
 function week() {
   const selection = Array.from({length:21},(_,i)=>windowStart+i-7).map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${index === 0 ? 'Heute' : date(index)}</button>`).join('');
@@ -210,9 +217,9 @@ function week() {
   const training=session.sport.id==='none'?'':checklistItem(session.id,session.sport.name+(session.plan[0]?' · '+session.plan[0]:''));
   const menus=state.routine.meals;
   const meals = (menus.length?menus[((session.n%menus.length)+menus.length)%menus.length]:[]).map((meal, index) =>
-    `<p><small>${['Frühstück', 'Mittagessen', 'Abendessen'][index] ?? 'Weitere Mahlzeit'}</small><br>${escapeHtml(meal)}</p>`).join('');
+    `<div class="meal-check">${checklistItem('meal-'+session.n+'-'+index,(['Frühstück','Mittagessen','Abendessen'][index]||'Mahlzeit')+' · '+meal)}</div>`).join('');
   return header({today: 'Tagesplan', training: 'Training', food: 'Ernährung'}[page]) + `<div class="timeline-viewport" data-swipe-week><div class="timeline-track">${selection}</div></div><p class="muted">${date(day)}</p>`
-    + (page === 'today' ? topTasks() : '')
+    + (page === 'today' ? progressPanel(day)+topTasks() : '')
     + (page === 'food' ? '' : `<div class="panel"><h2>Training</h2>${training || '<p>Für diesen Tag ist kein Training hinterlegt.</p>'}
       ${program ? `<details><summary>${escapeHtml(program.title)}</summary><p class="program">${escapeHtml(program.text)}</p></details>` : ''}</div>`)
     + (page === 'training' ? '' : `<div class="panel"><h2>Ernährung</h2>${meals || '<p>Für diesen Tag sind keine Mahlzeiten hinterlegt.</p>'}
@@ -242,6 +249,7 @@ function settings() {
 }
 
 function render() {
+  ensureDaily();
   if (page === 'home') app.innerHTML = home();
   else if (['today', 'training', 'food'].includes(page)) app.innerHTML = week();
   else if (page === 'routine') app.innerHTML = routinePage();
@@ -291,7 +299,7 @@ function editProjectTitle(){
  const old=page.slice(8);if(!page.startsWith('project:')||!Object.hasOwn(state.projects,old))return;
  const dialog=document.querySelector('#rename-dialog');if(dialog.open)return;
  dialog.querySelector('h2').textContent='Projekt umbenennen';const field=dialog.querySelector('input');field.value=old;dialog.returnValue='';
- dialog.addEventListener('close',()=>{const name=field.value.trim();if(dialog.returnValue!=='save'||!name||name===old)return;if(Object.hasOwn(state.projects,name)){alert('Dieses Projekt gibt es bereits.');return;}const projects=Object.fromEntries(Object.entries(state.projects).map(([k,v])=>[k===old?name:k,v]));if(save({...state,projects}))go('project:'+name);},{once:true});dialog.showModal();field.focus();field.select();
+ dialog.addEventListener('close',()=>{const name=field.value.trim();if(dialog.returnValue!=='save'||!name||name===old)return;if(Object.hasOwn(state.projects,name)){alert('Dieses Projekt gibt es bereits.');return;}const projects=Object.fromEntries(Object.entries(state.projects).map(([k,v])=>[k===old?name:k,v]));const dailyTasks=Object.fromEntries(Object.entries(state.routine.dailyTasks).map(([k,ts])=>[k,ts.map(t=>t.name===old?{...t,name}:t)]));if(save({...state,projects,routine:{...state.routine,dailyTasks}}))go('project:'+name);},{once:true});dialog.showModal();field.focus();field.select();
 }
 let titleHold,titleTarget,titleX,titleY;
 function cancelTitle(){clearTimeout(titleHold);titleTarget=null;}
@@ -524,7 +532,8 @@ app.addEventListener('change', async event => {
   } else if (field.dataset.task !== undefined) {
     const name = field.dataset.project ?? page.slice(8);
     const tasks = state.projects[name].map(task => task.id === field.dataset.task ? {...task, done: field.checked} : task);
-    next = {...state, projects: {...state.projects, [name]: tasks}};
+    const dailyTasks=Object.fromEntries(Object.entries(state.routine.dailyTasks).map(([k,ts])=>[k,ts.map(t=>t.name===name&&t.id===field.dataset.task?{...t,done:field.checked}:t)]));
+    next = {...state, projects: {...state.projects, [name]: tasks},routine:{...state.routine,dailyTasks}};
   } else if (field.id === 'start' && field.value && field.validity.valid) {
     next = {...state, start: monday(field.value)};
     day = 0;
