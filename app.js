@@ -159,8 +159,8 @@ function ratings(task,name) {
 }
 function topTasks() {
   const ranked=rankedTasks();
-  const offset=(day-todayIndex()+7)%7;
-  const top=ranked.slice(offset*3,offset*3+3);
+  const offset=day-todayIndex();
+  const top=offset<0?[]:ranked.slice(offset*3,offset*3+3);
   const matrix='<details><summary>Prioritätenliste anzeigen</summary><table class="matrix"><thead><tr><th>P / D</th><th>Niedrig</th><th>Mittel</th><th>Hoch</th></tr></thead><tbody>'+[3,2,1].map(p=>'<tr><th>'+levelNames[p]+'</th>'+[1,2,3].map(d=>'<td>'+ranked.filter(t=>t.priority===p&&t.urgency===d).length+'</td>').join('')+'</tr>').join('')+'</tbody></table><small>Priorität × Dringlichkeit · Anzahl offener Aufgaben</small></details>';
   return '<div class="panel"><h2>Top 3 · Prioritäten</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}"><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
 }
@@ -317,19 +317,27 @@ document.addEventListener('click', event => {
   if (!event.target.closest('.project-tile')) hideProjectX();
 }, true);
 
-document.addEventListener('click', event => {
+function ask(message, title='Bitte bestätigen') {
+  const dialog=document.querySelector('#confirm-dialog');
+  dialog.querySelector('h2').textContent=title;
+  dialog.querySelector('p').textContent=message;
+  dialog.returnValue='';
+  return new Promise(resolve=>{dialog.addEventListener('close',()=>resolve(dialog.returnValue==='save'),{once:true});dialog.showModal();});
+}
+document.addEventListener('click', async event => {
   const button = event.target.closest('button, [data-go]');
   if (!button) return;
   if (button.dataset.go) go(button.dataset.go);
   else if (button.dataset.deleteProject !== undefined) {
     const name = button.dataset.deleteProject;
     if (!Object.hasOwn(state.projects, name)) return;
-    if (!confirm(`Projekt „${name}“ und alle ${state.projects[name].length} Aufgaben löschen?`)) return;
+    if (!await ask(`Projekt „${name}“ und alle ${state.projects[name].length} Aufgaben löschen?`,'Projekt löschen')) return;
     const projects = {...state.projects};
     delete projects[name];
     if (save({...state, projects})) go('home');
   } else if (button.dataset.deleteGrocery !== undefined) {
     const index=Number(button.dataset.deleteGrocery);
+    if(!await ask('Diesen Einkauf entfernen?','Einkauf löschen'))return;
     const groceries=state.plan.groceries.filter((_,i)=>i!==index);
     const checks={...state.checks};
     for(const key of Object.keys(state.checks)){
@@ -345,7 +353,7 @@ document.addEventListener('click', event => {
   } else if (button.dataset.day !== undefined) {
     day = Number(button.dataset.day);
     render();
-  } else if (button.dataset.delete !== undefined && confirm('Aufgabe löschen?')) {
+  } else if (button.dataset.delete !== undefined && await ask('Diese Aufgabe entfernen?','Aufgabe löschen')) {
     const name = page.slice(8);
     const projects = {...state.projects, [name]: state.projects[name].filter(task => task.id !== button.dataset.delete)};
     if (save({...state, projects})) render();
@@ -383,7 +391,7 @@ app.addEventListener('change', async event => {
     const hasData = Object.keys(state.projects).length || Object.keys(state.checks).length
       || state.plan.groceries.length || state.plan.training.some(entries => entries.length)
       || state.plan.meals.some(entries => entries.length) || state.plan.programs.some(Boolean);
-    if (hasData && !confirm('Der Import ersetzt den aktuellen Stand. Backup jetzt importieren?')) return;
+    if (hasData && !await ask('Der Import ersetzt den aktuellen Stand. Backup jetzt importieren?','Backup importieren')) return;
     if (save(next)) go('home');
     return;
   } else return;
