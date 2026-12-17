@@ -80,7 +80,7 @@ function validate(data, fallbackPlan = emptyPlan()) {
 const trainingId = (dayIndex, entry) => entry < 2 ? 't' + (dayIndex * 2 + entry) : `t${dayIndex}-${entry}`;
 let state = emptyState();
 let page = 'home';
-let day = todayIndex();
+let day = 0;
 try {
   const saved = localStorage.getItem(storageKey);
   if (saved !== null) state = validate(JSON.parse(saved));
@@ -100,19 +100,26 @@ function save(nextState) {
 }
 
 function go(destination) {
-  if (destination === 'today') day = todayIndex();
+  if (['today','training','food'].includes(destination)) day = 0;
   page = destination;
   render();
   window.scrollTo(0, 0);
 }
 
 function date(index) {
-  const value = new Date(state.start + 'T12:00:00');
+  const value = new Date();
+  value.setHours(12,0,0,0);
   value.setDate(value.getDate() + index);
   return dateFormat.format(value);
 }
 
-const checkKey = id => state.start + ':' + id;
+const checkKey = id => {
+  if (id.startsWith('g')) return state.start + ':' + id;
+  const d = new Date();
+  if (['today','training','food'].includes(page)) d.setDate(d.getDate()+day);
+  else { const slot = id.startsWith('s') ? Number(id.slice(1)) : id.includes('-') ? Number(id.slice(1).split('-')[0]) : Math.floor(Number(id.slice(1))/2); d.setDate(d.getDate()+(slot-todayIndex()+7)%7); }
+  return monday(d)+':'+id;
+};
 function checklistItem(id, title) {
   return `<label><input type="checkbox" data-check="${escapeHtml(id)}" ${state.checks[checkKey(id)] ? 'checked' : ''}><span>${escapeHtml(title)}</span></label>`;
 }
@@ -159,23 +166,24 @@ function ratings(task,name) {
 }
 function topTasks() {
   const ranked=rankedTasks();
-  const offset=day-todayIndex();
+  const offset=day;
   const top=offset<0?[]:ranked.slice(offset*3,offset*3+3);
   const matrix='<details><summary>Prioritätenliste anzeigen</summary><table class="matrix"><thead><tr><th>P / D</th><th>Niedrig</th><th>Mittel</th><th>Hoch</th></tr></thead><tbody>'+[3,2,1].map(p=>'<tr><th>'+levelNames[p]+'</th>'+[1,2,3].map(d=>'<td>'+ranked.filter(t=>t.priority===p&&t.urgency===d).length+'</td>').join('')+'</tr>').join('')+'</tbody></table><small>Priorität × Dringlichkeit · Anzahl offener Aufgaben</small></details>';
   return '<div class="panel"><h2>Top 3 · Prioritäten</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}"><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
 }
 function week() {
-  const selection = weekdays.map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${['Mo','Di','Mi','Do','Fr','Sa','So'][index]}</button>`).join('');
-  const program = state.plan.programs[day];
-  const training = state.plan.training[day].map((title, entry) => checklistItem(trainingId(day, entry), title)).join('');
-  const meals = state.plan.meals[day].map((meal, index) =>
+  const selection = weekdays.map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${index === 0 ? 'Heute' : ['Mo','Di','Mi','Do','Fr','Sa','So'][(todayIndex()+index)%7]}</button>`).join('');
+  const slot = (todayIndex()+day)%7;
+  const program = state.plan.programs[slot];
+  const training = state.plan.training[slot].map((title, entry) => checklistItem(trainingId(slot, entry), title)).join('');
+  const meals = state.plan.meals[slot].map((meal, index) =>
     `<p><small>${['Frühstück', 'Mittagessen', 'Abendessen'][index] ?? 'Weitere Mahlzeit'}</small><br>${escapeHtml(meal)}</p>`).join('');
   return header({today: 'Tagesplan', training: 'Training', food: 'Ernährung'}[page]) + `<div class="week">${selection}</div><p class="muted">${date(day)}</p>`
     + (page === 'today' ? topTasks() : '')
     + (page === 'food' ? '' : `<div class="panel"><h2>Training</h2>${training || '<p>Für diesen Tag ist kein Training hinterlegt.</p>'}
       ${program ? `<details><summary>${escapeHtml(program.title)}</summary><p class="program">${escapeHtml(program.text)}</p></details>` : ''}</div>`)
     + (page === 'training' ? '' : `<div class="panel"><h2>Ernährung</h2>${meals || '<p>Für diesen Tag sind keine Mahlzeiten hinterlegt.</p>'}
-      ${checklistItem('s' + day, 'Kein zugesetzter Zucker')}<p><button data-go="shop">Einkaufsliste →</button></p></div>`);
+      ${checklistItem('s' + slot, 'Kein zugesetzter Zucker')}<p><button data-go="shop">Einkaufsliste →</button></p></div>`);
 }
 
 function project(name) {
