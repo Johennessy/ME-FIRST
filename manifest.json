@@ -1,6 +1,6 @@
 {
-  "name": "ME FIRST – Personal Dashboard",
-  "short_name": "ME FIRST",
+  "name": "My Coach – Personal Dashboard",
+  "short_name": "My Coach",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
