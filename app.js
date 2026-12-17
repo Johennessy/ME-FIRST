@@ -159,9 +159,10 @@ function ratings(task,name) {
 }
 function topTasks() {
   const ranked=rankedTasks();
-  const top=ranked.slice(day*3,day*3+3);
+  const offset=(day-todayIndex()+7)%7;
+  const top=ranked.slice(offset*3,offset*3+3);
   const matrix='<details><summary>Prioritätenliste anzeigen</summary><table class="matrix"><thead><tr><th>P / D</th><th>Niedrig</th><th>Mittel</th><th>Hoch</th></tr></thead><tbody>'+[3,2,1].map(p=>'<tr><th>'+levelNames[p]+'</th>'+[1,2,3].map(d=>'<td>'+ranked.filter(t=>t.priority===p&&t.urgency===d).length+'</td>').join('')+'</tr>').join('')+'</tbody></table><small>Priorität × Dringlichkeit · Anzahl offener Aufgaben</small></details>';
-  return '<div class="panel"><h2>Top 3 · Prioritäten</h2><p class="muted">Automatisch nach Rang auf die Wochentage verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}"><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
+  return '<div class="panel"><h2>Top 3 · Prioritäten</h2><p class="muted">Automatisch ab heute nach Rang verteilt · </p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}"><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Für diesen Tag sind keine weiteren Projektaufgaben eingeplant.</p>')+matrix+'</div>';
 }
 function week() {
   const selection = weekdays.map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${['Mo','Di','Mi','Do','Fr','Sa','So'][index]}</button>`).join('');
@@ -203,7 +204,8 @@ function render() {
   if (page === 'home') app.innerHTML = home();
   else if (['today', 'training', 'food'].includes(page)) app.innerHTML = week();
   else if (page === 'shop') app.innerHTML = header('Einkaufsliste')
-    + (state.plan.groceries.map((title, index) => checklistItem('g' + index, title)).join('') || '<p>Keine Einträge hinterlegt.</p>');
+    + (state.plan.groceries.map((title,index)=>`<div class="task"><label><input type="checkbox" data-check="g${index}" ${state.checks[checkKey('g'+index)]?'checked':''}><span data-rename-grocery="${index}" style="user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-y">${escapeHtml(title)}</span></label><button class="del" data-delete-grocery="${index}" aria-label="Eintrag löschen">×</button></div>`).join('') || '<p>Keine Einträge hinterlegt.</p>')
+    + '<form class="add" data-form="grocery"><input name="name" type="text" placeholder="Neuer Einkauf" aria-label="Neuer Einkauf" required><button>Hinzufügen</button></form>';
   else if (page.startsWith('project:')) app.innerHTML = project(page.slice(8));
   else app.innerHTML = settings();
 }
@@ -233,11 +235,14 @@ async function requestPersistence() {
 let renameTimer, renameTarget, renameX, renameY, suppressRename;
 function renameTask(el) {
   const name=el.dataset.project, id=el.dataset.rename;
-  const task=state.projects[name]?.find(t=>t.id===id);
-  if (!task) return;
+  const grocery=el.dataset.renameGrocery!==undefined;
+  const index=Number(el.dataset.renameGrocery);
+  const task=grocery?{t:state.plan.groceries[index]}:state.projects[name]?.find(t=>t.id===id);
+  if (!task || typeof task.t!=='string') return;
   const dialog=document.querySelector('#rename-dialog');
   const field=dialog.querySelector('input');
   if(dialog.open)return;
+  dialog.querySelector('h2').textContent=grocery?'Einkauf bearbeiten':'Aufgabe umbenennen';
   field.value=task.t;
   dialog.returnValue='';
   dialog.showModal();
@@ -245,6 +250,7 @@ function renameTask(el) {
   dialog.addEventListener('close',()=>{
     const value=field.value.trim();
     if(dialog.returnValue!=='save'||!value||value===task.t)return;
+    if(grocery){const groceries=state.plan.groceries.map((t,i)=>i===index?value:t);if(save({...state,plan:{...state.plan,groceries}}))render();return;}
     const tasks=state.projects[name]?.map(t=>t.id===id?{...t,t:value}:t);
     if(tasks&&save({...state,projects:{...state.projects,[name]:tasks}}))render();
   },{once:true});
@@ -252,7 +258,7 @@ function renameTask(el) {
 function cancelRename(){clearTimeout(renameTimer);renameTarget=null;}
 app.addEventListener('pointerdown',e=>{
   cancelRename();suppressRename=false;
-  const el=e.target.closest('[data-rename]');
+  const el=e.target.closest('[data-rename], [data-rename-grocery]');
   if(!el||e.button!==0||!e.isPrimary)return;
   renameTarget=el;renameX=e.clientX;renameY=e.clientY;
   renameTimer=setTimeout(()=>{if(renameTarget===el){suppressRename=true;cancelRename();renameTask(el);}},550);
@@ -260,8 +266,8 @@ app.addEventListener('pointerdown',e=>{
 app.addEventListener('pointermove',e=>{if(renameTarget&&Math.hypot(e.clientX-renameX,e.clientY-renameY)>10)cancelRename();});
 window.addEventListener('pointerup',cancelRename);
 window.addEventListener('pointercancel',cancelRename);
-app.addEventListener('contextmenu',e=>{const el=e.target.closest('[data-rename]');if(!el)return;e.preventDefault();cancelRename();if(!suppressRename){suppressRename=true;renameTask(el);}});
-document.addEventListener('click',e=>{if(suppressRename&&e.target.closest('[data-rename]')){e.preventDefault();e.stopImmediatePropagation();suppressRename=false;}},true);
+app.addEventListener('contextmenu',e=>{const el=e.target.closest('[data-rename], [data-rename-grocery]');if(!el)return;e.preventDefault();cancelRename();if(!suppressRename){suppressRename=true;renameTask(el);}});
+document.addEventListener('click',e=>{if(suppressRename&&e.target.closest('[data-rename], [data-rename-grocery]')){e.preventDefault();e.stopImmediatePropagation();suppressRename=false;}},true);
 app.addEventListener('keydown',e=>{if(e.target.matches('[data-go="today"][role="button"]')&&['Enter',' '].includes(e.key)){e.preventDefault();go('today');}});
 let holdTimer, holdTarget, holdX, holdY, suppressTile;
 function cancelHold() { clearTimeout(holdTimer); holdTarget = null; }
@@ -322,6 +328,20 @@ document.addEventListener('click', event => {
     const projects = {...state.projects};
     delete projects[name];
     if (save({...state, projects})) go('home');
+  } else if (button.dataset.deleteGrocery !== undefined) {
+    const index=Number(button.dataset.deleteGrocery);
+    const groceries=state.plan.groceries.filter((_,i)=>i!==index);
+    const checks={...state.checks};
+    for(const key of Object.keys(state.checks)){
+      const match=key.match(/^(.*):g(\d+)$/);
+      if(!match)continue;
+      const i=Number(match[2]);if(i>=index)delete checks[key];
+    }
+    for(const [key,value] of Object.entries(state.checks)){
+      const match=key.match(/^(.*):g(\d+)$/);
+      if(match&&Number(match[2])>index)checks[match[1]+':g'+(Number(match[2])-1)]=value;
+    }
+    if(save({...state,checks,plan:{...state.plan,groceries}}))render();
   } else if (button.dataset.day !== undefined) {
     day = Number(button.dataset.day);
     render();
@@ -376,6 +396,7 @@ app.addEventListener('submit', event => {
   const form = event.target;
   const title = new FormData(form).get('name').trim();
   if (!title) return;
+  if(form.dataset.form==='grocery'){if(save({...state,plan:{...state.plan,groceries:[...state.plan.groceries,title]}}))render();return;}
   if (form.dataset.form === 'project') {
     if (Object.hasOwn(state.projects, title)) {
       alert('Dieses Projekt gibt es bereits.');
