@@ -166,8 +166,24 @@ const header = title => `<div class="row"><h1>${escapeHtml(title)}</h1><button c
 
 
 function dayNumber(index){const d=new Date();d.setDate(d.getDate()+index);return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);}
-function dailyTasks(index){const n=dayNumber(index);const stored=state.routine.dailyTasks[n];if(stored)return stored.map(t=>({...t,done:state.projects[t.name]?.find(x=>x.id===t.id)?.done??t.done}));if(index<0)return [];const assigned=new Set(Object.values(state.routine.dailyTasks).flatMap(ts=>ts.map(t=>t.name+'\u0001'+t.id)));return rankedTasks().filter(t=>!assigned.has(t.name+'\u0001'+t.id)).slice(index*3,index*3+3);}
-function ensureDaily(){if(page!=='today'||day<0)return;const n=dayNumber(day);if(!state.routine.dailyTasks[n])save({...state,routine:{...state.routine,dailyTasks:{...state.routine.dailyTasks,[n]:dailyTasks(day)}}});}
+function dailyTasks(index){
+ const n=dayNumber(index), stored=state.routine.dailyTasks[n]||[];
+ const current=stored.map(t=>{const live=state.projects[t.name]?.find(x=>x.id===t.id);return live?{...live,name:t.name}:t;});
+ if(index<0)return current;
+ const completed=current.filter(t=>t.done);
+ const todayStored=state.routine.dailyTasks[dayNumber(0)]||[];
+ const todayDone=todayStored.filter(t=>state.projects[t.name]?.find(x=>x.id===t.id)?.done??t.done).length;
+ const ranked=rankedTasks();
+ const capacity=Math.max(0,3-todayDone);
+ if(index===0)return [...completed,...ranked.slice(0,Math.max(0,3-completed.length))];
+ const offset=capacity+(index-1)*3;
+ return [...completed,...ranked.slice(offset,offset+Math.max(0,3-completed.length))];
+}
+function ensureDaily(){
+ if(page!=='today'||day<0)return;
+ const n=dayNumber(day),tasks=dailyTasks(day);
+ if(JSON.stringify(state.routine.dailyTasks[n])!==JSON.stringify(tasks))save({...state,routine:{...state.routine,dailyTasks:{...state.routine.dailyTasks,[n]:tasks}}});
+}
 function dayProgress(index){const n=dayNumber(index),session=scheduled(index),tasks=dailyTasks(index);const menus=state.routine.meals;const meals=menus.length?menus[((n%menus.length)+menus.length)%menus.length]:[];const d=new Date();d.setDate(d.getDate()+index);const slot=((todayIndex()+index)%7+7)%7;const ids=meals.map((_,i)=>'routine:meal-'+n+'-'+i);ids.push(monday(d)+':s'+slot);if(session.sport.id!=='none')ids.push('routine:'+session.id);const done=tasks.filter(t=>t.done).length+ids.filter(id=>state.checks[id]).length;return {done,total:tasks.length+ids.length};}
 function progressPanel(index){const p=dayProgress(index);return `<div class="panel daily-progress"><small>${date(index)}</small><h2>${Math.round(p.done/Math.max(1,p.total)*100)} %</h2><progress value="${p.done}" max="${p.total||1}"></progress><p>${p.done}/${p.total} Tagespunkte erledigt</p></div>`;}
 function home() {
@@ -532,7 +548,7 @@ app.addEventListener('change', async event => {
   } else if (field.dataset.task !== undefined) {
     const name = field.dataset.project ?? page.slice(8);
     const tasks = state.projects[name].map(task => task.id === field.dataset.task ? {...task, done: field.checked} : task);
-    const dailyTasks=Object.fromEntries(Object.entries(state.routine.dailyTasks).map(([k,ts])=>[k,ts.map(t=>t.name===name&&t.id===field.dataset.task?{...t,done:field.checked}:t)]));
+    const dailyTasks=Object.fromEntries(Object.entries(state.routine.dailyTasks).map(([k,ts])=>[k,ts.filter(t=>t.name!==name||t.id!==field.dataset.task||Number(k)===dayNumber(page==='today'?day:0)).map(t=>t.name===name&&t.id===field.dataset.task?{...t,done:field.checked}:t)]));
     next = {...state, projects: {...state.projects, [name]: tasks},routine:{...state.routine,dailyTasks}};
   } else if (field.id === 'start' && field.value && field.validity.valid) {
     next = {...state, start: monday(field.value)};
