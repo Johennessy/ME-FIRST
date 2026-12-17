@@ -10,10 +10,15 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 })[char]);
 
+function monday(value = new Date()) {
+  const d = typeof value === 'string' ? new Date(value + 'T12:00:00') : new Date(value);
+  d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  return [d.getFullYear(), d.getMonth()+1, d.getDate()].map(x=>String(x).padStart(2,'0')).join('-');
+}
+const level = v => [1,2,3].includes(v) ? v : 2;
+const todayIndex = () => (new Date().getDay()+6)%7;
 function emptyState() {
-  const now = new Date();
-  const start = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
-    .map(part => String(part).padStart(2, '0')).join('-');
+  const start = monday();
   return {projects: Object.create(null), checks: {}, start, plan: emptyPlan()};
 }
 
@@ -37,7 +42,7 @@ function validate(data, fallbackPlan = emptyPlan()) {
       || new Set(tasks.map(task => task.id)).size !== tasks.length) {
       throw new Error('Ungültige Projektaufgaben');
     }
-    projects[name] = tasks.map(({id, t, done}) => ({id, t, done: Boolean(done)}));
+    projects[name] = tasks.map(({id, t, done, priority, urgency}) => ({id, t, done: Boolean(done), priority: level(priority), urgency: level(urgency)}));
   }
 
   const plan = data.plan === undefined ? fallbackPlan : data.plan;
@@ -47,12 +52,35 @@ function validate(data, fallbackPlan = emptyPlan()) {
       && typeof program.title === 'string' && typeof program.text === 'string'))) {
     throw new Error('Ungültiger Wochenplan');
   }
-  return {projects, checks: data.checks, start: data.start, plan};
+  // Preserve existing dated check keys when normalizing legacy non-Monday weeks.
+  const start = monday(data.start);
+  const offset = (new Date(data.start+'T12:00:00').getDay()+6)%7;
+  const checks = {...data.checks};
+  if (offset) {
+    for (const [key,value] of Object.entries(data.checks)) {
+      if (!key.startsWith(data.start+':')) continue;
+      const id = key.slice(11);
+      let index, entry, kind;
+      if (/^s[0-6]$/.test(id)) {kind='s';index=Number(id.slice(1));}
+      else if (/^t\d+$/.test(id)) {kind='t';index=Math.floor(Number(id.slice(1))/2);entry=Number(id.slice(1))%2;}
+      else if (/^t\d+-\d+$/.test(id)) {kind='t';[index,entry]=id.slice(1).split('-').map(Number);}
+      else if (/^g\d+$/.test(id)) {checks[start+':'+id]=value;continue;}
+      else continue;
+      const shifted=index+offset;
+      const target=new Date(start+'T12:00:00');target.setDate(target.getDate()+shifted);
+      const slot=shifted%7;
+      checks[monday(target)+':'+(kind==='s'?'s'+slot:trainingId(slot,entry))]=value;
+    }
+  }
+  const rotate = arr => arr.map((_,i)=>arr[(i-offset+7)%7]);
+  const normalizedPlan = offset ? {...plan,training:rotate(plan.training),meals:rotate(plan.meals),programs:rotate(plan.programs)} : plan;
+  return {projects, checks, start, plan:normalizedPlan};
 }
 
+const trainingId = (dayIndex, entry) => entry < 2 ? 't' + (dayIndex * 2 + entry) : `t${dayIndex}-${entry}`;
 let state = emptyState();
 let page = 'home';
-let day = 0;
+let day = todayIndex();
 try {
   const saved = localStorage.getItem(storageKey);
   if (saved !== null) state = validate(JSON.parse(saved));
@@ -72,6 +100,7 @@ function save(nextState) {
 }
 
 function go(destination) {
+  if (destination === 'today') day = todayIndex();
   page = destination;
   render();
   window.scrollTo(0, 0);
@@ -95,7 +124,7 @@ function tile(destination, title, done, total, primary = false) {
 }
 
 const header = title => `<div class="row"><h1>${escapeHtml(title)}</h1><button data-go="home">← Start</button></div>`;
-const trainingId = (dayIndex, entry) => entry < 2 ? 't' + (dayIndex * 2 + entry) : `t${dayIndex}-${entry}`;
+
 
 function home() {
   const training = state.plan.training.flatMap((entries, index) => entries.map((_, entry) => trainingId(index, entry)));
@@ -120,13 +149,26 @@ function home() {
     ${Object.keys(state.projects).length ? '' : '<p><button data-go="settings">Vorhandenes Backup importieren</button></p>'}`;
 }
 
+const levelNames = ['','Niedrig','Mittel','Hoch'];
+function rankedTasks() {
+  return Object.entries(state.projects).flatMap(([name,tasks])=>tasks.filter(t=>!t.done).map(t=>({...t,name})))
+    .sort((a,b)=>(b.priority*b.urgency-a.priority*a.urgency)||(b.priority-a.priority)||(b.urgency-a.urgency));
+}
+function ratings(task,name) {
+  return '<div class="ratings">'+['priority','urgency'].map(k=>`<label class="rating-label">${k==='priority'?'Priorität':'Dringlichkeit'}<select data-rating="${k}" data-project="${escapeHtml(name)}" data-id="${escapeHtml(task.id)}" aria-label="${k==='priority'?'Priorität':'Dringlichkeit'}"><option value="1" ${level(task[k])===1?'selected':''}>Niedrig</option><option value="2" ${level(task[k])===2?'selected':''}>Mittel</option><option value="3" ${level(task[k])===3?'selected':''}>Hoch</option></select></label>`).join('')+'</div>';
+}
+function topTasks() {
+  const top=rankedTasks().slice(0,3);
+  return '<div class="panel"><h2>Top 3 · Eisenhower</h2><p class="muted">Offene Aufgaben aus allen Projekten</p>'+ (top.length?top.map((t,i)=>`<div class="top-task"><label><input type="checkbox" data-task="${escapeHtml(t.id)}" data-project="${escapeHtml(t.name)}"><span><strong>${i+1}. ${escapeHtml(t.t)}</strong><br><small>${escapeHtml(t.name)} · P: ${levelNames[t.priority]} · D: ${levelNames[t.urgency]}</small></span></label></div>`).join(''):'<p>Alle Projektaufgaben erledigt.</p>')+'</div>';
+}
 function week() {
-  const selection = weekdays.map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${date(index)}</button>`).join('');
+  const selection = weekdays.map(index => `<button data-day="${index}" class="${index === day ? 'selected' : ''}">${['Mo','Di','Mi','Do','Fr','Sa','So'][index]}</button>`).join('');
   const program = state.plan.programs[day];
   const training = state.plan.training[day].map((title, entry) => checklistItem(trainingId(day, entry), title)).join('');
   const meals = state.plan.meals[day].map((meal, index) =>
     `<p><small>${['Frühstück', 'Mittagessen', 'Abendessen'][index] ?? 'Weitere Mahlzeit'}</small><br>${escapeHtml(meal)}</p>`).join('');
   return header({today: 'Tagesplan', training: 'Training', food: 'Ernährung'}[page]) + `<div class="week">${selection}</div>`
+    + (page === 'today' ? topTasks() : '')
     + (page === 'food' ? '' : `<div class="panel"><h2>Training</h2>${training || '<p>Für diesen Tag ist kein Training hinterlegt.</p>'}
       ${program ? `<details><summary>${escapeHtml(program.title)}</summary><p class="program">${escapeHtml(program.text)}</p></details>` : ''}</div>`)
     + (page === 'training' ? '' : `<div class="panel"><h2>Ernährung</h2>${meals || '<p>Für diesen Tag sind keine Mahlzeiten hinterlegt.</p>'}
@@ -141,7 +183,7 @@ function project(name) {
     <progress value="${done}" max="${tasks.length || 1}"></progress></div>`
     + tasks.map(task => `<div class="task"><label>
       <input type="checkbox" data-task="${escapeHtml(task.id)}" ${task.done ? 'checked' : ''}><span>${escapeHtml(task.t)}</span></label>
-      <button class="del" data-delete="${escapeHtml(task.id)}" aria-label="Aufgabe löschen">×</button></div>`).join('')
+      <button class="del" data-delete="${escapeHtml(task.id)}" aria-label="Aufgabe löschen">×</button></div>${ratings(task,name)}`).join('')
     + '<form class="add" data-form="task"><input name="name" type="text" aria-label="Neue Aufgabe" placeholder="Neue Aufgabe" required><button>Hinzufügen</button></form>';
 }
 
@@ -261,12 +303,18 @@ app.addEventListener('change', async event => {
   let next = state;
   if (field.dataset.check !== undefined) {
     next = {...state, checks: {...state.checks, [checkKey(field.dataset.check)]: field.checked}};
+  } else if (field.dataset.rating !== undefined) {
+    const name = field.dataset.project;
+    const k = field.dataset.rating;
+    if (!['priority','urgency'].includes(k) || !Object.hasOwn(state.projects,name)) return;
+    const tasks = state.projects[name].map(t=>t.id===field.dataset.id?{...t,[k]:level(Number(field.value))}:t);
+    next = {...state,projects:{...state.projects,[name]:tasks}};
   } else if (field.dataset.task !== undefined) {
-    const name = page.slice(8);
+    const name = field.dataset.project ?? page.slice(8);
     const tasks = state.projects[name].map(task => task.id === field.dataset.task ? {...task, done: field.checked} : task);
     next = {...state, projects: {...state.projects, [name]: tasks}};
   } else if (field.id === 'start' && field.value && field.validity.valid) {
-    next = {...state, start: field.value};
+    next = {...state, start: monday(field.value)};
     day = 0;
   } else if (field.id === 'import' && field.files[0]) {
     const file = field.files[0];
@@ -301,7 +349,7 @@ app.addEventListener('submit', event => {
     if (save({...state, projects: {...state.projects, [title]: []}})) go('project:' + title);
   } else {
     const name = page.slice(8);
-    const tasks = [...state.projects[name], {id: crypto.randomUUID(), t: title, done: false}];
+    const tasks = [...state.projects[name], {id: crypto.randomUUID(), t: title, done: false, priority: 2, urgency: 2}];
     if (save({...state, projects: {...state.projects, [name]: tasks}})) render();
   }
 });
