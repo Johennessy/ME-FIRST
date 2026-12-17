@@ -1,8 +1,8 @@
 const scope = self.registration.scope;
 const cachePrefix = `me-first:${scope}:`;
-const cacheName = `${cachePrefix}28`;
+const cacheName = `${cachePrefix}29`;
 const entry = new URL('./', scope).href;
-const assets = ['', 'index.html', 'app.js?v=28', 'manifest.json?v=28', 'icon-check-v12-192.png', 'icon-check-v12-512.png']
+const assets = ['', 'index.html', 'app.js?v=29', 'manifest.json?v=28', 'icon-check-v12-192.png', 'icon-check-v12-512.png']
   .map(path => new URL(path, scope).href);
 
 self.addEventListener('install', event => {
