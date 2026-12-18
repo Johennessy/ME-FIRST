@@ -17,9 +17,11 @@ Bei Änderungen an App-Dateien die Versionsnummer in `sw.js` erhöhen. Der Brows
 
 ## Geräteabgleich einrichten
 
-1. Im eigenen Supabase-Projekt `supabase/lifeplan.sql` einmalig als Migration ausführen.
+1. Im eigenen Supabase-Projekt `supabase/lifeplan.sql`, `supabase/lifeplan-realtime.sql` und `supabase/lifeplan-edit-time.sql` in dieser Reihenfolge als Migrationen ausführen.
 2. Unter Authentication einen eigenen Benutzer mit E-Mail und Passwort anlegen. Öffentliche Registrierungen für das private Projekt deaktivieren.
-3. In `sync.js` die Projekt-URL und den Publishable Key eintragen. Das Projekt und die Datenbankregeln müssen vor der Veröffentlichung eingerichtet sein.
-4. App auf dem Gerät mit dem aktuellen Plan öffnen. Unter **Daten** ein Backup exportieren und danach unter **Synchronisierung** anmelden. Am zweiten Gerät dasselbe Konto verwenden. Falls ein Stand zur Auswahl steht, mit **Cloud-Stand übernehmen** den bereits hochgeladenen Plan laden.
+3. In `sync.js` die Projekt-URL und den Publishable Key eintragen. In `index.html` die Projektadresse für HTTPS und WebSocket in `connect-src` eintragen.
+4. App auf dem Gerät mit dem aktuellen Plan öffnen und unter **Daten → Synchronisierung** anmelden. Am zweiten Gerät dasselbe Konto verwenden.
 
-Bei geöffnetem My Coach Liveplan läuft der Abgleich nach Änderungen, beim Wiederverbinden und etwa alle 15 Sekunden. Offline bleiben Änderungen lokal. Bei getrennt bearbeiteten Ständen bittet die App um eine Auswahl und sichert den verworfenen Stand zum Download auf dem Gerät, auf dem die Auswahl getroffen wird. Die Datenbank beschränkt den Zugriff auf das jeweils angemeldete Konto.
+Der erste vorhandene Plan wird nach der Anmeldung automatisch übernommen. Ein leeres Gerät wartet auf diesen Stand. Während die App geöffnet ist, gleicht sie Änderungen automatisch ab. Offline gespeicherte Änderungen werden beim nächsten Verbindungsaufbau übertragen.
+
+Bei getrennt bearbeiteten Ständen werden unabhängige Änderungen zusammengeführt. Wenn beide Geräte denselben Eintrag unterschiedlich bearbeitet haben, entscheidet der jüngere gespeicherte Stand über den betroffenen Wert. Unter **Daten** lässt sich ein gesicherter Stand herunterladen. Die Datenbank beschränkt den Zugriff auf das jeweils angemeldete Konto.

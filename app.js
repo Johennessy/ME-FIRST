@@ -105,17 +105,22 @@ let day = 0;
 let windowStart=0;
 try {
   const saved = localStorage.getItem(storageKey);
-  if (saved !== null) state = validate(JSON.parse(saved));
+  if (saved !== null) {
+    const stored = JSON.parse(saved);
+    state = {...validate(stored), syncEditedAt: stored.syncEditedAt};
+  }
 } catch {
   status.textContent = 'Der gespeicherte Stand konnte nicht geladen werden.';
 }
 
 const sync = createLifeplanSync();
 
-function save(nextState, publish = true) {
+function save(nextState, publish = true, edited = publish) {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(nextState));
-    state = nextState;
+    const editedAt = edited ? Date.now() : state.syncEditedAt;
+    const stored = publish ? {...nextState, syncEditedAt: editedAt} : nextState;
+    localStorage.setItem(storageKey, JSON.stringify(stored));
+    state = stored;
     if (publish) sync.queue();
     return true;
   } catch {
@@ -226,7 +231,7 @@ function moveDaily(id,delta){
 function ensureDaily(){
  if(page!=='today'||day<0)return;
  const n=dayNumber(day),tasks=dailyTasks(day);
- if(JSON.stringify(state.routine.dailyTasks[n])!==JSON.stringify(tasks))save({...state,routine:{...state.routine,dailyTasks:{...state.routine.dailyTasks,[n]:tasks}}});
+ if(JSON.stringify(state.routine.dailyTasks[n])!==JSON.stringify(tasks))save({...state,routine:{...state.routine,dailyTasks:{...state.routine.dailyTasks,[n]:tasks}}}, true, false);
 }
 function dailySessions(index){
  const n=dayNumber(index),s=scheduled(index),custom=state.routine.dailySport?.[n]||{};

@@ -19,7 +19,6 @@ function createLifeplanSync() {
       + '<form data-sync-login method="post"><label>E-Mail <input type="email" name="email" autocomplete="username" required></label>'
       + '<label>Passwort <input type="password" name="password" autocomplete="current-password" required></label>'
       + '<button type="submit">Anmelden und synchronisieren</button></form>'
-      + '<button type="button" data-sync="now" hidden>Jetzt abgleichen</button> '
       + '<button type="button" data-sync="logout" hidden>Abmelden</button>'
       + '<p data-sync-status role="status"></p><div data-sync-conflict hidden>'
       + '<button type="button" data-sync="cloud">Cloud-Stand übernehmen</button> '
@@ -35,7 +34,7 @@ function createLifeplanSync() {
     const form = app.querySelector('[data-sync-login]');
     form.hidden = Boolean(session);
     form.querySelector('button').disabled = busy;
-    for (const action of ['now', 'logout', 'cloud', 'local']) {
+    for (const action of ['logout', 'cloud', 'local']) {
       const button = app.querySelector('[data-sync="' + action + '"]');
       button.hidden = !session || (action === 'cloud' && !conflict?.cloud);
       button.disabled = busy;
@@ -130,9 +129,52 @@ function createLifeplanSync() {
     }
   }
 
-  function remember(user, revision, hash) {
-    localStorage.setItem(baseKey, JSON.stringify({user, revision, hash}));
-    localStorage.setItem(accountKey, user);
+  function remember(user, revision, hash, plan) {
+    const next = JSON.stringify({user, revision, hash, plan});
+    if (localStorage.getItem(baseKey) !== next) localStorage.setItem(baseKey, next);
+    if (localStorage.getItem(accountKey) !== user) localStorage.setItem(accountKey, user);
+  }
+
+  function baseline(plan) {
+    return validate({...emptyState(), start: plan.start});
+  }
+
+  function pristine(plan) {
+    const dailyTasks = Object.fromEntries(
+      Object.entries(plan.routine.dailyTasks).filter(([, tasks]) => tasks.length)
+    );
+    return sameValue({...plan, routine: {...plan.routine, dailyTasks}}, baseline(plan));
+  }
+
+  function sameValue(first, second) {
+    return JSON.stringify(first) === JSON.stringify(second);
+  }
+
+  function keyedList(value) {
+    return Array.isArray(value) && value.every(item => isObject(item) && typeof item.id === 'string')
+      && new Set(value.map(item => item.id)).size === value.length;
+  }
+
+  function mergePlan(base, local, cloud, preferLocal) {
+    if (sameValue(local, cloud) || sameValue(base, cloud)) return local;
+    if (sameValue(base, local)) return cloud;
+    const preferred = preferLocal ? local : cloud;
+    if (isObject(local) && isObject(cloud) && (base === undefined || isObject(base))) {
+      const other = preferLocal ? cloud : local;
+      const keys = new Set([...Object.keys(preferred), ...Object.keys(other)]);
+      const own = (value, key) => value && Object.hasOwn(value, key) ? value[key] : undefined;
+      const result = [];
+      for (const key of keys) {
+        const value = mergePlan(own(base, key), own(local, key), own(cloud, key), preferLocal);
+        if (value !== undefined) result.push([key, value]);
+      }
+      return Object.fromEntries(result);
+    }
+    if (keyedList(local) && keyedList(cloud) && (base === undefined || keyedList(base))) {
+      const byId = list => Object.fromEntries((list || []).map(item => [item.id, item]));
+      return Object.values(mergePlan(byId(base), byId(local), byId(cloud), preferLocal));
+    }
+    return preferred;
   }
 
   function editing() {
@@ -152,66 +194,95 @@ function createLifeplanSync() {
       if (!user) { show('Melde dich für den Geräteabgleich an.'); return; }
       lastCheck = Date.now();
       const raw = localStorage.getItem(storageKey);
-      const local = validate(raw === null ? state : JSON.parse(raw));
+      const stored = raw === null ? state : JSON.parse(raw);
+      const local = validate(stored);
       const localHash = await digest(local);
+      const localTime = Number.isFinite(stored.syncEditedAt) ? Math.min(Date.now(), stored.syncEditedAt) : 0;
       const base = JSON.parse(localStorage.getItem(baseKey) || 'null');
-      const result = await client.from('lifeplan_state').select('revision, plan').eq('user_id', user).maybeSingle();
+      const result = await client.from('lifeplan_state').select('revision, plan, edited_at').eq('user_id', user).maybeSingle();
       if (result.error) throw result.error;
       const cloud = result.data;
       if (cloud) cloud.plan = validate(cloud.plan);
       const cloudHash = cloud ? await digest(cloud.plan) : null;
-      if (session?.user.id !== user || localStorage.getItem(storageKey) !== raw) { queue(); return; }
+      const stillCurrent = () => session?.user.id === user && localStorage.getItem(storageKey) === raw;
+      if (!stillCurrent()) { queue(); return; }
 
       if (choice && (!conflict || conflict.user !== user || conflict.revision !== cloud?.revision
-        || conflict.localHash !== localHash)) {
-        choice = null;
-      }
+        || conflict.localHash !== localHash)) choice = null;
       conflict = null;
 
       if (cloudHash === localHash) {
-        remember(user, cloud.revision, localHash);
+        remember(user, cloud.revision, localHash, local);
         show('Synchronisiert.');
         return;
       }
 
-      const sameAccount = base?.user === user;
       const previousAccount = localStorage.getItem(accountKey);
-      const acceptCloud = cloud && (choice === 'cloud'
-        || (sameAccount && base.hash === localHash && cloud.revision > base.revision)
-        || (!previousAccount && raw === null));
-      if (acceptCloud) {
-        if (editing()) { queue(1500); return; }
-        if (choice === 'cloud') localStorage.setItem(backupKey, JSON.stringify(local));
-        if (!save(cloud.plan, false)) return;
-        remember(user, cloud.revision, cloudHash);
-        render();
-        show('Synchronisiert.');
-        return;
-      }
+      const sameAccount = base?.user === user;
+      const localChanged = sameAccount && base.hash !== localHash;
+      const cloudChanged = sameAccount && base.hash !== cloudHash;
+      const emptyDevice = !previousAccount && (raw === null || pristine(local));
+      const needsChoice = (previousAccount && previousAccount !== user)
+        || (sameAccount && (!cloud || (localChanged && cloudChanged && !base.plan)));
 
-      const canPublish = choice === 'local'
-        || (sameAccount && cloud?.revision === base.revision && cloudHash === base.hash);
-      if (!canPublish) {
+      if (!choice && needsChoice) {
         conflict = {user, revision: cloud?.revision, localHash, cloud};
         show(cloud
-          ? 'Gerät und Cloud haben unterschiedliche Stände. Wähle den Stand für beide Geräte. Der andere Stand wird auf diesem Gerät gesichert.'
-          : 'Für dieses Konto gibt es keinen Cloud-Stand. Bestätige, wenn du den Stand dieses Geräts hochladen möchtest.');
+          ? 'Der bisherige gemeinsame Stand fehlt. Wähle, welchen Stand du verwenden möchtest. Der andere bleibt als Backup verfügbar.'
+          : 'Für dieses Konto gibt es keinen gemeinsamen Stand mehr. Du kannst den Stand dieses Geräts übernehmen.');
         return;
       }
 
-      if (choice === 'local' && cloud) localStorage.setItem(backupKey, JSON.stringify(cloud.plan));
-      const revision = (cloud?.revision || 0) + 1;
-      const table = client.from('lifeplan_state');
-      const write = cloud
-        ? await table.update({revision, plan: local}).eq('user_id', user).eq('revision', cloud.revision).select('revision').maybeSingle()
-        : await table.insert({user_id: user, revision, plan: local}).select('revision').single();
-      if (write.error && write.error.code !== '23505') throw write.error;
-      if (!write.data) { show('Der Cloud-Stand hat sich geändert. Erneuter Abgleich läuft.'); queue(200); return; }
-      remember(user, revision, localHash);
-      if (localStorage.getItem(storageKey) !== raw) {
-        show('Weitere Änderungen warten auf den Abgleich.');
+      if (!cloud && emptyDevice && !choice) {
+        show('Warte auf den ersten Plan. Öffne Liveplan auf dem Gerät mit deinen Aufgaben und melde dich dort an.');
+        return;
+      }
+
+      let next = local;
+      const cloudTime = cloud ? Date.parse(cloud.edited_at) || 0 : 0;
+      const preferLocal = localTime > cloudTime;
+      if (cloud && (choice === 'cloud' || (!choice && (emptyDevice || (sameAccount && !localChanged))))) {
+        next = cloud.plan;
+      } else if (cloud && !choice && (!sameAccount || cloudChanged)) {
+        next = validate(mergePlan(sameAccount ? base.plan : baseline(local), local, cloud.plan, preferLocal));
+      }
+
+      const nextHash = await digest(next);
+      if (!stillCurrent()) { queue(); return; }
+      const applyLocally = nextHash !== localHash;
+      if (applyLocally && editing()) { queue(1500); return; }
+
+      // Keep the earlier device state recoverable when resolving competing edits.
+      const mergedConcurrentEdits = cloud && (sameAccount ? localChanged && cloudChanged : !emptyDevice);
+      if (applyLocally && (choice === 'cloud' || mergedConcurrentEdits)) {
+        localStorage.setItem(backupKey, JSON.stringify(local));
+      } else if (cloud && nextHash !== cloudHash && (choice === 'local' || mergedConcurrentEdits)) {
+        localStorage.setItem(backupKey, JSON.stringify(cloud.plan));
+      }
+
+      let revision = cloud?.revision;
+      if (nextHash !== cloudHash) {
+        revision = (revision || 0) + 1;
+        const editedAt = new Date(Math.max(localTime, cloudTime)).toISOString();
+        const table = client.from('lifeplan_state');
+        const record = {revision, plan: next, edited_at: editedAt};
+        const write = cloud
+          ? await table.update(record).eq('user_id', user).eq('revision', cloud.revision).select('revision').maybeSingle()
+          : await table.insert({...record, user_id: user}).select('revision').single();
+        if (write.error && write.error.code !== '23505') throw write.error;
+        if (!write.data) { queue(200); return; }
+      }
+
+      if (session?.user.id !== user) return;
+      if (!stillCurrent() || (applyLocally && editing())) {
+        remember(user, revision, localHash, local);
         queue();
-      } else show('Synchronisiert.');
+        return;
+      }
+      if (applyLocally && !save(next, false)) return;
+      remember(user, revision, nextHash, next);
+      if (applyLocally) render();
+      show('Synchronisiert.');
     } catch {
       show('Abgleich gerade nicht möglich. Dein Gerätestand bleibt gespeichert.');
     } finally {
@@ -259,7 +330,6 @@ function createLifeplanSync() {
       if (!button || busy) return;
       const action = button.dataset.sync;
       if (action === 'backup') downloadConflictBackup();
-      if (action === 'now') await reconcile();
       if (action === 'cloud' || action === 'local') await reconcile(action);
       if (action !== 'logout') return;
       busy = true;
