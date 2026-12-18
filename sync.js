@@ -1,5 +1,4 @@
-// Leave empty until the private Supabase project has been provisioned.
-const syncConfig = {url: '', publishableKey: ''};
+const syncConfig = {url: 'https://jckjljgwcnazljzgacpk.supabase.co', publishableKey: 'sb_publishable_6bTwLBrBh6xomvmDHkunfg_SiRa9VbY'};
 
 function createLifeplanSync() {
   const accountKey = storageKey + ':sync-account';
@@ -13,7 +12,7 @@ function createLifeplanSync() {
     if (!configured) return '';
     return '<div class="panel data-panel"><h2>Synchronisierung</h2>'
       + '<p>Aufgaben, Projekte und Routinen werden mit deinem privaten Konto abgeglichen. Du kannst offline weiterarbeiten.</p>'
-      + '<form data-sync-login class="add"><label>E-Mail <input type="email" name="email" autocomplete="username" required></label>'
+      + '<form data-sync-login method="post"><label>E-Mail <input type="email" name="email" autocomplete="username" required></label>'
       + '<label>Passwort <input type="password" name="password" autocomplete="current-password" required></label>'
       + '<button type="submit">Anmelden und synchronisieren</button></form>'
       + '<button type="button" data-sync="now" hidden>Jetzt abgleichen</button> '
@@ -31,13 +30,12 @@ function createLifeplanSync() {
     label.textContent = message;
     const form = app.querySelector('[data-sync-login]');
     form.hidden = Boolean(session);
-    // The existing .add layout sets display, so preserve the native hidden behavior.
-    form.style.display = session ? 'none' : '';
     form.querySelector('button').disabled = busy;
     for (const action of ['now', 'logout', 'cloud', 'local']) {
       const button = app.querySelector('[data-sync="' + action + '"]');
       button.hidden = !session || (action === 'cloud' && !conflict?.cloud);
       button.disabled = busy;
+      if (action === 'local') button.textContent = conflict?.cloud ? 'Gerätestand übernehmen' : 'Gerätestand hochladen';
     }
     app.querySelector('[data-sync-conflict]').hidden = !session || !conflict;
     app.querySelector('[data-sync="backup"]').hidden = !localStorage.getItem(backupKey);
@@ -141,7 +139,6 @@ function createLifeplanSync() {
       }
 
       const canPublish = choice === 'local'
-        || (!cloud && !sameAccount && (!previousAccount || previousAccount === user))
         || (sameAccount && cloud?.revision === base.revision && cloudHash === base.hash);
       if (!canPublish) {
         conflict = {user, revision: cloud?.revision, localHash, cloud};
