@@ -110,10 +110,13 @@ try {
   status.textContent = 'Der gespeicherte Stand konnte nicht geladen werden.';
 }
 
-function save(nextState) {
+const sync = createLifeplanSync();
+
+function save(nextState, publish = true) {
   try {
     localStorage.setItem(storageKey, JSON.stringify(nextState));
     state = nextState;
+    if (publish) sync.queue();
     return true;
   } catch {
     alert('Die Änderung konnte nicht gespeichert werden. Prüfe den Browserspeicher.');
@@ -366,7 +369,7 @@ function project(name) {
 function settings() {
  return header('Daten') + `<div class="panel data-panel"><h2>Backup</h2><p class="muted">Sichere deine Aufgaben, Routinen und Fortschritte als Datei.</p><button id="export">Backup exportieren</button></div>
  <div class="panel data-panel"><h2>Wiederherstellen</h2><p class="muted">Importiere eine Backup-Datei. Deine aktuellen App-Daten werden dabei ersetzt.</p><label class="backup-import">Backup importieren<input type="file" id="import" accept=".json,application/json"></label></div>
- <div class="panel data-panel"><h2>Lokaler Speicher</h2><p class="muted">Deine Daten bleiben auf diesem Gerät. Ein Backup schützt vor Datenverlust.</p><button id="persist">Dauerhaften Speicher aktivieren</button><p id="storage-result" role="status"></p></div>`;
+ <div class="panel data-panel"><h2>Lokaler Speicher</h2><p class="muted">Der Gerätestand steht offline zur Verfügung. Ein Backup schützt vor Datenverlust.</p><button id="persist">Dauerhaften Speicher aktivieren</button><p id="storage-result" role="status"></p></div>` + sync.panel();
 }
 
 function render() {
@@ -378,6 +381,7 @@ function render() {
     + '<form class="add" data-form="grocery"><input name="name" type="text" placeholder="Neuer Einkauf" aria-label="Neuer Einkauf" required><button>Hinzufügen</button></form>';
   else if (page.startsWith('project:')) app.innerHTML = project(page.slice(8));
   else app.innerHTML = settings();
+  sync.show();
   if(page==='today'){const selected=day;requestAnimationFrame(()=>{if(page==='today'&&day===selected)ensureDaily();});}
 }
 
@@ -684,6 +688,7 @@ app.addEventListener('change', async event => {
 app.addEventListener('submit', event => {
   event.preventDefault();
   const form = event.target;
+  if (form.matches('[data-sync-login]')) return;
   const title = new FormData(form).get('name').trim();
   if (!title) return;
   if(form.dataset.form==='meal'){const f=new FormData(form);const m=[title,f.get('lunch').trim(),f.get('dinner').trim()];if(m.every(Boolean)&&save({...state,routine:{...state.routine,meals:[...state.routine.meals,m]}}))render();return;}
