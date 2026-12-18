@@ -4,14 +4,18 @@ function createLifeplanSync() {
   const accountKey = storageKey + ':sync-account';
   const baseKey = storageKey + ':sync-base';
   const backupKey = storageKey + ':sync-conflict-backup';
-  let client, session, conflict, timer, busy = false;
+  let client, session, conflict, timer, channel, channelUser;
+  let busy = false;
+  let pending = false;
+  let realtimeConnected = false;
+  let lastCheck = 0;
   let message = '';
   const configured = Boolean(syncConfig.url && syncConfig.publishableKey);
 
   function panel() {
     if (!configured) return '';
     return '<div class="panel data-panel"><h2>Synchronisierung</h2>'
-      + '<p>Aufgaben, Projekte und Routinen werden mit deinem privaten Konto abgeglichen. Du kannst offline weiterarbeiten.</p>'
+      + '<p>Änderungen werden automatisch mit deinen anderen Geräten abgeglichen. Du kannst offline weiterarbeiten.</p>'
       + '<form data-sync-login method="post"><label>E-Mail <input type="email" name="email" autocomplete="username" required></label>'
       + '<label>Passwort <input type="password" name="password" autocomplete="current-password" required></label>'
       + '<button type="submit">Anmelden und synchronisieren</button></form>'
@@ -66,8 +70,8 @@ function createLifeplanSync() {
     client.auth.onAuthStateChange((_event, next) => {
       if (next?.user.id !== session?.user.id) conflict = null;
       session = next;
-      if (session) queue(0);
-      else show('Melde dich für den Geräteabgleich an.');
+      queue(0);
+      if (!session) show('Melde dich für den Geräteabgleich an.');
     });
     const result = await client.auth.getSession();
     if (result.error) throw result.error;
@@ -78,7 +82,52 @@ function createLifeplanSync() {
   function queue(delay = 700) {
     if (!configured) return;
     clearTimeout(timer);
-    timer = setTimeout(() => reconcile(), delay);
+    timer = setTimeout(() => {
+      if (busy) pending = true;
+      else void reconcile();
+    }, delay);
+  }
+
+  function finish() {
+    busy = false;
+    if (pending) {
+      pending = false;
+      queue(0);
+    }
+    show();
+  }
+
+  function watchChanges(user) {
+    if (channelUser === user) return;
+    if (channel) {
+      const previous = channel;
+      channel = undefined;
+      void client.removeChannel(previous).catch(() => {});
+    }
+    channelUser = undefined;
+    realtimeConnected = false;
+    if (!user) return;
+
+    const change = {schema: 'public', table: 'lifeplan_state', filter: 'user_id=eq.' + user};
+    try {
+      const subscription = client.channel('lifeplan-' + user)
+        .on('postgres_changes', {...change, event: 'INSERT'}, () => queue(0))
+        .on('postgres_changes', {...change, event: 'UPDATE'}, () => queue(0));
+      channel = subscription;
+      channelUser = user;
+      subscription.subscribe(result => {
+        if (channel !== subscription) return;
+        realtimeConnected = result === 'SUBSCRIBED';
+        if (realtimeConnected) queue(0);
+        if (result === 'CLOSED') {
+          channel = undefined;
+          channelUser = undefined;
+        }
+      });
+    } catch {
+      channel = undefined;
+      channelUser = undefined;
+    }
   }
 
   function remember(user, revision, hash) {
@@ -87,8 +136,8 @@ function createLifeplanSync() {
   }
 
   function editing() {
-    return Boolean(app.querySelector('input:focus, textarea:focus, select:focus, [contenteditable]:focus')
-      || document.querySelector('dialog[open]'));
+    return Boolean(app.querySelector('input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:focus, [contenteditable]:focus')
+      || document.querySelector('dialog[open], .task-ghost'));
   }
 
   async function reconcile(choice = null) {
@@ -98,8 +147,10 @@ function createLifeplanSync() {
     try {
       show();
       await connect();
-      if (!session) { show('Melde dich für den Geräteabgleich an.'); return; }
-      const user = session.user.id;
+      const user = session?.user.id;
+      watchChanges(user);
+      if (!user) { show('Melde dich für den Geräteabgleich an.'); return; }
+      lastCheck = Date.now();
       const raw = localStorage.getItem(storageKey);
       const local = validate(raw === null ? state : JSON.parse(raw));
       const localHash = await digest(local);
@@ -164,8 +215,7 @@ function createLifeplanSync() {
     } catch {
       show('Abgleich gerade nicht möglich. Dein Gerätestand bleibt gespeichert.');
     } finally {
-      busy = false;
-      show();
+      finish();
     }
   }
 
@@ -201,8 +251,7 @@ function createLifeplanSync() {
       } catch {
         show('Anmeldung fehlgeschlagen. Prüfe E-Mail, Passwort und Verbindung.');
       } finally {
-        busy = false;
-        show();
+        finish();
       }
     });
     app.addEventListener('click', async event => {
@@ -220,17 +269,18 @@ function createLifeplanSync() {
         if (result.error) throw result.error;
         session = null;
         conflict = null;
+        watchChanges();
         show('Abgemeldet. Dein Gerätestand bleibt verfügbar.');
       } catch {
         show('Abmeldung gerade nicht möglich.');
       } finally {
-        busy = false;
-        show();
+        finish();
       }
     });
     window.addEventListener('online', () => queue(0));
     window.addEventListener('offline', () => show('Offline. Änderungen bleiben auf diesem Gerät gespeichert.'));
     document.addEventListener('visibilitychange', () => { if (!document.hidden) queue(0); });
+    window.addEventListener('pageshow', () => queue(0));
     window.addEventListener('storage', event => {
       if (event.key !== storageKey || event.newValue === null) return;
       try {
@@ -241,7 +291,10 @@ function createLifeplanSync() {
         show('Der geänderte Gerätestand konnte nicht geladen werden.');
       }
     });
-    setInterval(() => { if (!document.hidden && (session || !client)) reconcile(); }, 15000);
+    setInterval(() => {
+      const interval = realtimeConnected ? 60000 : 15000;
+      if ((session || !client) && Date.now() - lastCheck >= interval) void reconcile();
+    }, 15000);
     queue(0);
   }
   return {panel, show, queue};
